@@ -1,3 +1,4 @@
+import { Select } from "./Select";
 import {useEffect,useId,useMemo,useState} from 'react';
 import {Row} from './data';
 import {addPlayers,emptyNotebooks,Notebook,NotebookStore,notebookKey,parseNotebooks,parseTags,playerId,validNotebookName} from './notebook';
@@ -53,9 +54,9 @@ export function NotebookPanel({model,path,players,activeList,onListChange,tag,on
    <summary>{book ? 'Manage notebooks' : 'Start a scouting notebook'}</summary>
    <div className="notebook-content">
    {model.books.length>0&&<label>Scouting notebook
-    <select aria-label="Scouting notebook" value={book?.id||''} disabled={model.disabled} onChange={e=>{if(e.target.value){model.choose(e.target.value);onListChange('');onTagChange('');}}}>
+    <Select aria-label="Scouting notebook" value={book?.id||''} disabled={model.disabled} onChange={e=>{if(e.target.value){model.choose(e.target.value);onListChange('');onTagChange('');}}}>
      <option value="" disabled>Choose a notebook…</option>{model.books.map(book=><option key={book.id} value={book.id}>{book.name}</option>)}
-    </select>
+    </Select>
    </label>}
    <form className="notebook-inline" onSubmit={e=>{e.preventDefault();if(model.create(bookName)){setBookName('');onListChange('');onTagChange('');}}}>
     <label>New notebook name<input maxLength={80} value={bookName} placeholder={path.split('/').at(-1)?.replace(/\.fm$/i,'')||'My career'} onChange={e=>setBookName(e.target.value)} /></label>
@@ -64,10 +65,10 @@ export function NotebookPanel({model,path,players,activeList,onListChange,tag,on
    </div></details>
    {book&&<>
     <div className="notebook-inline">
-     <label>Shortlist view<select aria-label="Shortlist view" value={list?.id||''} onChange={e=>{onListChange(e.target.value);setListName(book.lists.find(list=>list.id===e.target.value)?.name||'');}}>
+     <label>Shortlist view<Select aria-label="Shortlist view" value={list?.id||''} onChange={e=>{onListChange(e.target.value);setListName(book.lists.find(list=>list.id===e.target.value)?.name||'');}}>
       <option value="">All players</option>{book.lists.map(list=><option key={list.id} value={list.id}>{list.name} ({list.players.length})</option>)}
-     </select></label>
-     <label>Player tag<select aria-label="Player tag" value={tag} onChange={e=>onTagChange(e.target.value)}><option value="">Any tag</option>{tags.map(tag=><option key={tag}>{tag}</option>)}</select></label>
+     </Select></label>
+     <label>Player tag<Select aria-label="Player tag" value={tag} onChange={e=>onTagChange(e.target.value)}><option value="">Any tag</option>{tags.map(tag=><option key={tag}>{tag}</option>)}</Select></label>
     </div>
     <form onSubmit={e=>{e.preventDefault();const newId=crypto.randomUUID();if(model.update(book=>({...book,lists:[...book.lists,{id:newId,name:validNotebookName(listName,book.lists),players:[]}]}),'Shortlist created.'))onListChange(newId);}}>
      <label>Shortlist name<input maxLength={80} value={listName} placeholder="e.g. Summer targets" onChange={e=>setListName(e.target.value)} /></label>
@@ -101,7 +102,7 @@ export function PlayerNotebook({row,model}: {row:Row;model:NotebookModel}) {
   <summary>Scouting record · {book.name}</summary>
   <div className="notebook-content">
    {book.lists.length?<div className="notebook-inline">
-    <label>Add to shortlist<select aria-label="Add to shortlist" value={target} onChange={e=>setTarget(e.target.value)}>{book.lists.map(list=><option key={list.id} value={list.id}>{list.name}</option>)}</select></label>
+    <label>Add to shortlist<Select aria-label="Add to shortlist" value={target} onChange={e=>setTarget(e.target.value)}>{book.lists.map(list=><option key={list.id} value={list.id}>{list.name}</option>)}</Select></label>
     <button type="button" disabled={!book.lists.some(list=>list.id===target)||book.lists.find(list=>list.id===target)?.players.includes(id)} onClick={()=>model.update(book=>({...book,lists:book.lists.map(list=>list.id===target?addPlayers(list,[id]):list)}),'Player added to shortlist.')}>Add player</button>
    </div>:<p className="filter-hint">Create a shortlist on the player list to save this player.</p>}
    <div className="notebook-actions">{book.lists.filter(list=>list.players.includes(id)).map(list=><button key={list.id} type="button" aria-label={`Remove ${row.Name} from ${list.name}`} onClick={()=>model.update(book=>({...book,lists:book.lists.map(item=>item.id===list.id?{...item,players:item.players.filter(value=>value!==id)}:item)}),'Player removed from shortlist.')}>{list.name} · Remove</button>)}</div>

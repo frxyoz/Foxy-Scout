@@ -510,3 +510,17 @@ export function matchesSearch(row: Row, query: string, factor: number): boolean 
     .map(([key, value]) => String(isMoney(key) && typeof value === "number" ? Math.round(value * factor) : value).toLocaleLowerCase());
   return terms.every(term => values.some(value => value.includes(term)));
 }
+
+export const contractColumns = ["ContractType", "ProfessionalContractSigned"];
+export function contextualColumns(columns: string[], filters: Filters): string[] {
+  return [...columns.filter(column => !contractColumns.includes(column)),
+    ...contractColumns.filter(column => filters.columnRules.some(rule => rule.column === column))];
+}
+export function columnCategory(key: string): string {
+  for (const [group, columns] of Object.entries(groups)) if (columns.includes(key)) return group;
+  for (const [group, columns] of Object.entries(staffGroups)) if (columns.includes(key)) return group;
+  if (key.startsWith("RolePreference_")) return "Staff roles";
+  if (key.startsWith("Pos_") || ["BestPos", "Role", "RoleRtg", "PotRole", "PotRtg"].includes(key)) return "Positions and roles";
+  if (isMoney(key) || ["Contract", ...contractColumns, "ReleaseClauses", "SaleValueBasis", "ClauseScenario", "TransferListed", "LoanListed"].includes(key)) return "Contracts and value";
+  return "Overview";
+}

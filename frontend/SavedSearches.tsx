@@ -1,3 +1,4 @@
+import { Select } from "./Select";
 import { useEffect, useId, useState } from "react";
 import { ColumnRule, Filters, defaults, overview } from "./data";
 import "./savedSearches.css";
@@ -19,11 +20,11 @@ export interface SavedSearchesProps {
 }
 type Entry = { id: string; name: string; configuration: SearchConfiguration; builtIn?: boolean };
 export function youthSearch(currency: string, rate: number): Entry {
-  return { id: "builtin-youth-before-pro", name: "Youth prospects — before professional terms", builtIn: true,
+  return { id: "builtin-youth-before-pro", name: "Youth prospects before professional terms", builtIn: true,
     configuration: { mode: "Players", filters: { ...structuredClone(defaults), age: [15, 16], pa: [150, 200], sort: "PA",
       columnRules: [{ column: "ContractType", operator: "eq", value: "Youth" },
         { column: "ProfessionalContractSigned", operator: "boolean", value: "false" }] },
-      sort: { key: "PA", asc: false }, group: "Overview", columns: [...overview, "ContractType", "ProfessionalContractSigned"], currency, rate } };
+      sort: { key: "PA", asc: false }, group: "Overview", columns: [...overview], currency, rate } };
 }
 const storageKey = "foxy-saved-searches-v1";
 const isObject = (value: unknown): value is Record<string, unknown> => !!value && typeof value === "object" && !Array.isArray(value);
@@ -136,11 +137,11 @@ export function SavedSearches({ mode, configuration, disabled, onLoad }: SavedSe
       <p className="filter-hint">{options.length ? "Choose to apply. Update replaces saved filters." : "Name your current filters to save a search."}</p>
       {options.length > 0 && <>
         <label htmlFor={`${id}-saved`}>Saved searches</label>
-        <select id={`${id}-saved`} value={selected?.id || ""} onChange={event => {
+        <Select id={`${id}-saved`} value={selected?.id || ""} onChange={event => {
           const entry = options.find(entry => entry.id === event.target.value);
           setSelectedId(entry?.id || ""); setName(entry?.name || ""); setNameError("");
           if (entry) load(entry); else setMessage("");
-        }}><option value="">Choose a search to apply…</option>{options.map(entry => <option key={entry.id} value={entry.id}>{entry.name}</option>)}</select>
+        }}><option value="">Choose a search to apply…</option>{options.map(entry => <option key={entry.id} value={entry.id}>{entry.name}</option>)}</Select>
       </>}
       {selected?.builtIn && <p className="filter-hint">Built-in: ages 15–16, PA 150+, youth terms and no decoded signed professional contract, highest PA first. Check Approach to Sign in FM for eligibility and any compensation. Change filters and save under a new name to customize.</p>}
       <label htmlFor={`${id}-name`}>Search name</label>

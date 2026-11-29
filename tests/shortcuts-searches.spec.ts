@@ -284,7 +284,7 @@ test('built-in youth search applies immediately, survives reload, and remains im
  await saved(page).getByLabel('Saved searches',{exact:true}).selectOption('builtin-youth-before-pro');
  await expect(rows(page)).toHaveCount(2);
  await page.getByRole('button',{name:'Staff',exact:true}).click();
- await expect(saved(page).getByRole('option',{name:'Youth prospects — before professional terms',exact:true})).toHaveCount(0);
+ await expect(saved(page).getByRole('option',{name:'Youth prospects before professional terms',exact:true})).toHaveCount(0);
 });
 
 test('staff current role and preferred roles apply, save, reset and export independently',async({page})=>{
@@ -317,4 +317,69 @@ test('staff current role and preferred roles apply, save, reset and export indep
  await page.getByRole('button',{name:'Remove filter: Current role: Coach',exact:true}).click();
  await page.getByRole('button',{name:'Remove filter: Preferred role: Manager',exact:true}).click();
  await expect(rows(page)).toHaveCount(3);
+});
+
+test('contract columns follow applied youth filters and migrate out of the default layout',async({page})=>{
+ await page.addInitScript(()=>localStorage.setItem('foxy-columns-v3',JSON.stringify(['Club','PA','ContractType','ProfessionalContractSigned'])));
+ await setup(page);
+ const heading=(text:string)=>page.locator('.results thead').getByRole('columnheader').filter({hasText:text});
+ await expect(heading('Contract type')).toHaveCount(0);
+ const panel=await openSaved(page);
+ await panel.getByLabel('Saved searches',{exact:true}).click();
+ const popup=page.locator('[data-scout-menu]');
+ await expect(popup).toBeVisible();
+ await expect(popup).not.toContainText('—');
+ await popup.getByRole('option',{name:'Youth prospects before professional terms',exact:true}).click();
+ await expect(popup).toHaveCount(0);
+ await expect(heading('Contract type')).toHaveCount(1);
+ await expect(heading('Professional contract signed')).toHaveCount(1);
+ await page.getByRole('button',{name:'Reset filters',exact:true}).click();
+ await expect(heading('Contract type')).toHaveCount(0);
+ await expect(heading('Professional contract signed')).toHaveCount(0);
+ await expect(page.locator('select:not(.scout-select)')).toHaveCount(0);
+});
+
+test('custom column menus provide categories, compact choices, search and keyboard selection',async({page})=>{
+ await setup(page);
+ await page.getByRole('button',{name:'+ Add condition',exact:true}).click();
+ const column=page.getByLabel('Condition 1 column',{exact:true});
+ await column.click();
+ const popup=page.locator('[data-scout-menu]');
+ await expect(popup.getByRole('navigation',{name:'Column categories'})).toBeVisible();
+ await popup.getByRole('button',{name:'Mental',exact:true}).click();
+ await expect(popup.getByRole('button',{name:'Mental',exact:true})).toHaveAttribute('aria-pressed','true');
+ await expect(popup.getByRole('button',{name:'All',exact:true})).toHaveAttribute('aria-pressed','false');
+ await expect(popup.getByRole('option',{name:'Concentration',exact:true})).toBeVisible();
+ await expect(popup.getByRole('option',{name:'Acceleration',exact:true})).toHaveCount(0);
+ const box=(await popup.boundingBox())!;
+ expect(box.width).toBeGreaterThan(box.height);
+ expect(box.height).toBeLessThanOrEqual(390);
+ await page.screenshot({path:'test-results/custom-column-menu.png',fullPage:false});
+ const search=popup.getByRole('searchbox');
+ await search.fill('consistency');
+ await expect(popup.getByRole('option')).toHaveCount(1);
+ await search.press('ArrowDown');await page.keyboard.press('Enter');
+ await expect(column).toHaveValue('Consis');
+ await expect(column).toBeFocused();
+ await expect(popup).toHaveCount(0);
+ await column.press('Space');
+ await popup.getByRole('searchbox').fill('nothing matches this');
+ await expect(popup.getByRole('status')).toContainText('No matching options');
+ await page.keyboard.press('Escape');await expect(column).toBeFocused();
+ await column.press('Alt+ArrowDown');await expect(popup).toBeVisible();
+ await page.keyboard.press('Escape');
+ await page.getByRole('button',{name:'Settings',exact:true}).click();
+ await page.getByLabel('Appearance',{exact:true}).click();
+ await popup.getByRole('option',{name:'Dark',exact:true}).click();
+ await expect(page.getByLabel('Appearance',{exact:true})).toHaveValue('dark');
+ await expect(page.locator('#settings-panel')).toBeVisible();
+ await page.keyboard.press('Escape');
+ await column.click();await page.screenshot({path:'test-results/custom-column-menu-dark.png',fullPage:false});
+ await page.keyboard.press('Escape');
+ await page.setViewportSize({width:390,height:844});
+ await column.click();
+ const narrow=(await popup.boundingBox())!;
+ expect(narrow.x).toBeGreaterThanOrEqual(0);expect(narrow.x+narrow.width).toBeLessThanOrEqual(390);
+ expect(narrow.y+narrow.height).toBeLessThanOrEqual(844);
+ await page.screenshot({path:'test-results/custom-column-menu-mobile.png',fullPage:false});
 });

@@ -197,3 +197,18 @@ describe("recruitment searches", () => {
     expect(searchColumns([], ["RolePreference_Manager", "ProfessionalContractSigned"]).map(c => c.kind)).toEqual(["boolean", "number"]);
   });
 });
+
+describe("contextual recruitment columns", () => {
+  it("shows contract details only for applied conditions, including older saved column lists", async () => {
+    const { contextualColumns, contractColumns } = await import("./data");
+    const previous = ["Club", ...contractColumns, "PA"];
+    expect(contextualColumns(previous, defaults)).toEqual(["Club", "PA"]);
+    expect(contextualColumns(previous, { ...defaults, columnRules: [
+      { column: "ContractType", operator: "eq", value: "Youth" },
+      { column: "ProfessionalContractSigned", operator: "boolean", value: "false" },
+    ] })).toEqual(["Club", "PA", ...contractColumns]);
+    expect(contextualColumns(previous, { ...defaults, columnRules: [
+      { column: "ContractType", operator: "eq", value: "Youth" },
+    ] })).toEqual(["Club", "PA", "ContractType"]);
+  });
+});

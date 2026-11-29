@@ -1,5 +1,6 @@
+import { Select } from "./Select";
 import { useId, useState } from "react";
-import { ColumnRule, SearchColumn, ruleError, isMoney } from "./data";
+import { ColumnRule, SearchColumn, ruleError, isMoney, columnCategory } from "./data";
 
 const textOperators = [["contains", "contains"], ["not_contains", "does not contain"], ["eq", "equals"], ["ne", "does not equal"], ["starts", "starts with"], ["ends", "ends with"]];
 export function operatorsFor(column?: SearchColumn) {
@@ -22,9 +23,9 @@ function SearchableColumn({ columns, value, index, onChange }: {
         value={query} onChange={e => setQuery(e.target.value)} />
     </label>
     <label>Column
-      <select aria-label={`Condition ${index + 1} column`} value={value} onChange={e => onChange(e.target.value)}>
-        {options.map(column => <option value={column.key} key={column.key}>{column.label}</option>)}
-      </select>
+      <Select aria-label={`Condition ${index + 1} column`} value={value} onChange={e => onChange(e.target.value)}>
+        {options.map(column => <option value={column.key} key={column.key} data-group={columnCategory(column.key)}>{column.label}</option>)}
+      </Select>
     </label>
     {query.trim() && <p className="filter-hint" role="status">{matches.length ? `${matches.length} matching columns` : "No columns match your search."}</p>}
   </>;
@@ -51,14 +52,14 @@ export function ColumnFilters({ columns, rules, onChange, currency }: {
             update(index, { column: key, operator: operatorsFor(next)[0][0], value: next?.kind === "boolean" ? "true" : "" });
           }} />
           <label>Match
-            <select aria-label={`Condition ${index + 1} operator`} value={rule.operator} onChange={e => update(index, { operator: e.target.value })}>
+            <Select aria-label={`Condition ${index + 1} operator`} value={rule.operator} onChange={e => update(index, { operator: e.target.value })}>
               {operatorsFor(column).map(([value, label]) => <option value={value} key={value}>{label}</option>)}
-            </select>
+            </Select>
           </label>
           {needsValue && <label>{isMoney(rule.column) ? `Value (${currency}, full amount)` : "Value"}
-            {rule.operator === "boolean" ? <select aria-label={`Condition ${index + 1} value`} value={rule.value} aria-invalid={!!error} aria-describedby={error ? errorId : undefined} onChange={e => update(index, { value: e.target.value })}>
+            {rule.operator === "boolean" ? <Select aria-label={`Condition ${index + 1} value`} value={rule.value} aria-invalid={!!error} aria-describedby={error ? errorId : undefined} onChange={e => update(index, { value: e.target.value })}>
               <option value="true">Yes</option><option value="false">No</option>
-            </select> : <input aria-label={`Condition ${index + 1} value`} aria-invalid={!!error} aria-describedby={error ? errorId : undefined}
+            </Select> : <input aria-label={`Condition ${index + 1} value`} aria-invalid={!!error} aria-describedby={error ? errorId : undefined}
               type={["before", "after"].includes(rule.operator) ? "date" : column?.kind === "number" ? "number" : "text"} step="any"
               placeholder={column?.kind === "number" ? "Enter a number…" : "Enter text…"}
               value={rule.value} onChange={e => update(index, { value: e.target.value })} />}

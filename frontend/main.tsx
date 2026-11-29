@@ -1,3 +1,4 @@
+import { Select } from "./Select";
 import React, { useEffect, useMemo, useRef, useState, useId } from "react";
 import { createRoot } from "react-dom/client";
 import { invoke } from "@tauri-apps/api/core";
@@ -6,6 +7,8 @@ import {
   groups,
   staffGroups,
   staffPreferenceRoles,
+  contextualColumns,
+  contractColumns,
   matchesStaffRoles,
   names,
   labels,
@@ -48,7 +51,7 @@ type Snapshot = {
 };
 const hadCurrencyPreference = localStorage.getItem("foxy-currency") !== null;
 const text = (v: any) =>
-  v === null || v === undefined || v === "" ? "—" : String(v);
+  v === null || v === undefined || v === "" ? "-" : String(v);
 function saved<T>(key: string, fallback: T): T {
   try {
     const v = JSON.parse(localStorage.getItem(key) || "null");
@@ -75,7 +78,7 @@ function Field({
   return (
     <div className="field">
       <label htmlFor={id}>{label}</label>
-      {React.Children.map(children, child => React.isValidElement<Record<string,unknown>>(child) && (child.type === 'input' || child.type === 'select' || child.type === NumericInput) ? React.cloneElement(child, {id}) : child)}
+      {React.Children.map(children, child => React.isValidElement<Record<string,unknown>>(child) && (child.type === 'input' || child.type === 'select' || child.type === Select || child.type === NumericInput) ? React.cloneElement(child, {id}) : child)}
     </div>
   );
 }
@@ -244,7 +247,7 @@ function MoneyCell({
   const [narrow, setNarrow] = useState(false);
   const converted = value == null ? null : Math.round(value * factor);
   const full =
-    converted == null ? "—" : symbol + converted.toLocaleString("en-US");
+    converted == null ? "-" : symbol + converted.toLocaleString("en-US");
   useEffect(() => {
     const el = ref.current;
     if (!el) return;
@@ -651,7 +654,7 @@ function roleName(label: string): string {
         St: "Stopper",
       } as Row
     )[/\(([^)]+)\)/.exec(label)?.[1] || ""] || role.duty;
-  return role.name + (duty ? " — " + duty : "");
+  return role.name + (duty ? ": " + duty : "");
 }
 const reportCache = new WeakMap<Row, Row>();
 function Report({
@@ -669,7 +672,7 @@ function Report({
 }) {
   const [sg, setSg] = useSaved("foxy-staff-report-group", "Coaching");
   const money = (v: any) =>
-    v == null ? "—" : symbol + Math.round(v * factor).toLocaleString("en-US");
+    v == null ? "-" : symbol + Math.round(v * factor).toLocaleString("en-US");
   const clauses = String(row.ReleaseClauses || "None decoded").replace(
     /\$([\d,]+)/g,
     (_, n) => money(+n.replaceAll(",", "")),
@@ -879,7 +882,7 @@ function Report({
                 items={[
                   ["Born", row.DoB],
                   ["Height", row.Height + " cm"],
-                  ["Weight", row.Weight ? row.Weight + " kg" : "—"],
+                  ["Weight", row.Weight ? row.Weight + " kg" : "-"],
                   [
                     "Preferred foot",
                     (
@@ -1051,9 +1054,9 @@ function App() {
     [exportOpen, setExportOpen] = useState(false),
     [activeList, setActiveList] = useState(""),
     [playerTag, setPlayerTag] = useState(""),
-    [columns, setColumns] = useSaved<string[]>("foxy-columns-v3", (() => {
-      const previous = saved<string[]>("foxy-columns-v2", saved<string[]>("foxy-columns", overview));
-      const next = (previous.includes("ValueDifference") ? [...previous] : [...previous, "ValueDifference"]).filter(key => key !== "Nation");
+    [columns, setColumns] = useSaved<string[]>("foxy-columns-v4", (() => {
+      const previous = saved<string[]>("foxy-columns-v3", saved<string[]>("foxy-columns-v2", saved<string[]>("foxy-columns", overview)));
+      const next = (previous.includes("ValueDifference") ? [...previous] : [...previous, "ValueDifference"]).filter(key => key !== "Nation" && !contractColumns.includes(key));
       next.splice(next.includes("BestPos") ? next.indexOf("BestPos") + 1 : next.length, 0, "Nation");
       return next;
     })()),
@@ -1219,7 +1222,7 @@ function App() {
             : staffGroups[staffGroup]),
         ]
       : group === "Overview"
-        ? ["Name", ...columns]
+        ? ["Name", ...contextualColumns(columns, filters)]
         : [
             "Name",
             "Age",
@@ -1390,7 +1393,7 @@ function App() {
           <div className="details-content">
             {recent.length > 0 && (
               <Field label="Detected saves">
-                <select
+                <Select
                   value={recent.includes(path) ? path : ""}
                   onChange={(e) => setPath(e.target.value)}
                 >
@@ -1402,7 +1405,7 @@ function App() {
                       {p.split("/").at(-1)}
                     </option>
                   ))}
-                </select>
+                </Select>
               </Field>
             )}
             <Field label="Full path to .fm file">
@@ -1534,13 +1537,13 @@ function App() {
                   onChange={(v) => setFilter("nations", v)}
                 />
                 <Field label="Filter price by">
-                  <select
+                  <Select
                     value={draft.basis}
                     onChange={(e) => setFilter("basis", e.target.value)}
                   >
                     <option value="MarketValue">Market Value</option>
                     <option value="SaleValue">Sale Value</option>
-                  </select>
+                  </Select>
                 </Field>
                 <div className="pair">
                   {(["min", "max"] as const).map((k) => (
@@ -1559,27 +1562,27 @@ function App() {
                   ))}
                 </div>
                 <Field label="Buying-club eligibility">
-                  <select
+                  <Select
                     value={draft.scenario}
                     onChange={(e) => setFilter("scenario", e.target.value)}
                   >
                     {scenarios.map((s) => (
                       <option key={s}>{s}</option>
                     ))}
-                  </select>
+                  </Select>
                 </Field>
                 <Field label="Listing status">
-                  <select value={draft.listing} onChange={(e) => setFilter("listing", e.target.value)}>
+                  <Select value={draft.listing} onChange={(e) => setFilter("listing", e.target.value)}>
                     <option value="All">All players</option>
                     <option value="Transfer">Transfer listed</option>
                     <option value="Loan">Loan listed</option>
                     <option value="Either">Transfer or loan listed</option>
-                  </select>
+                  </Select>
                 </Field>
               </div>
             </details>
             <Field label="Sort results by">
-              <select
+              <Select
                 value={draft.sort}
                 onChange={(e) => setFilter("sort", e.target.value)}
               >
@@ -1603,18 +1606,18 @@ function App() {
                     {labels[x] || names[x] || x}
                   </option>
                 ))}
-              </select>
+              </Select>
             </Field>
             <details open>
               <summary>Contract expiry</summary>
               <div className="details-content">
                 <p className="filter-hint">Find players by when their contract ends. Time windows use the save’s game date.</p>
                 <Field label="Expiry window">
-                  <select value={draft.contract} onChange={e => {
+                  <Select value={draft.contract} onChange={e => {
                     setDraft({ ...draft, contract: e.target.value, contractFrom: "", contractTo: "" });
                   }}>
                     {["All", "Expired", "Expiring in 6 months", "Expiring in 12 months"].map(x => <option key={x}>{x}</option>)}
-                  </select>
+                  </Select>
                 </Field>
                 <Field label="Expires on or after">
                   <input type="date" value={draft.contractFrom || ""} max={draft.contractTo || undefined}
@@ -1687,7 +1690,7 @@ function App() {
               onChange={preferredRoles => setSf({ ...sf, preferredRoles })} />
             <p className="filter-hint">Preferred roles match a saved job preference rating of at least 15/20. Use column filters for another minimum. Missing roles do not match.</p>
             <Field label="Required staff attribute">
-              <select
+              <Select
                 value={sf.attr}
                 onChange={(e) => setSf({ ...sf, attr: e.target.value })}
               >
@@ -1696,7 +1699,7 @@ function App() {
                   .map((x) => (
                     <option key={x}>{x}</option>
                   ))}
-              </select>
+              </Select>
             </Field>
             <Field label="Minimum attribute / 20">
               <NumericInput
@@ -1708,7 +1711,7 @@ function App() {
               />
             </Field>
             <Field label="Sort staff by">
-              <select
+              <Select
                 value={sf.sort}
                 onChange={(e) => setSf({ ...sf, sort: e.target.value })}
               >
@@ -1721,7 +1724,7 @@ function App() {
                 ].map((x) => (
                   <option key={x}>{x}</option>
                 ))}
-              </select>
+              </Select>
             </Field>
             <ColumnFilters columns={searchableColumns} rules={sf.columnRules} onChange={v => setSf({ ...sf, columnRules: v })} currency={currency}/>
             <div className="filter-actions">
@@ -1788,7 +1791,7 @@ function App() {
                       ? (
                           players.reduce((s, r) => s + r.CA, 0) / players.length
                         ).toFixed(0)
-                      : "—",
+                      : "-",
                   ],
                   [
                     "Average PA",
@@ -1796,7 +1799,7 @@ function App() {
                       ? (
                           players.reduce((s, r) => s + r.PA, 0) / players.length
                         ).toFixed(0)
-                      : "—",
+                      : "-",
                   ],
                   ["Load time", (snapshot.elapsed_ms / 1000).toFixed(2) + "s"],
                 ]}
@@ -1917,7 +1920,7 @@ function App() {
                               0,
                             ) / rows.length
                           ).toFixed(1)
-                        : "—"}
+                        : "-"}
                     </strong>
                   </span>
                 ))}
@@ -1927,9 +1930,9 @@ function App() {
               {mode === "Players" ? (
                 <>
                   <Field label="Table view">
-                    <select value={group} onChange={(e) => setGroup(e.target.value)}>
+                    <Select value={group} onChange={(e) => setGroup(e.target.value)}>
                       {["Overview", "Hidden", "Personality", "Technical", "Mental", "Physical", "Goalkeeping", "All attributes"].map((g) => <option key={g}>{g}</option>)}
-                    </select>
+                    </Select>
                   </Field>
                 </>
               ) : (
@@ -1962,7 +1965,7 @@ function App() {
                     {filtersPending && <span className="pending-label">Unapplied changes</span>}
                   </span>
                   {mode === "Players" && group === "Overview" && (
-                    <ColumnPicker available={[...new Set([...extras, ...searchableColumns.map(c => c.key)])].filter(c => c !== "Name")} value={columns} defaults={overview} onChange={setColumns} />
+                    <ColumnPicker available={[...new Set([...extras, ...searchableColumns.map(c => c.key)])].filter(c => c !== "Name" && !contractColumns.includes(c))} value={columns.filter(c => !contractColumns.includes(c))} defaults={overview} onChange={setColumns} />
                   )}
                 </div>
                 <DataTable

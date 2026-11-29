@@ -1,3 +1,4 @@
+import { Select } from "./Select";
 import { useEffect, useId, useState } from "react";
 import "./preferences.css";
 import { shortcutGroups } from "./KeyboardShortcuts";
@@ -59,9 +60,9 @@ export function Preferences(props: PreferencesProps) {
     <fieldset className="preference-section">
       <legend>Appearance</legend>
       <label className="preference-row">Appearance
-        <select aria-label="Appearance" value={props.appearance} onChange={(event) => props.onAppearanceChange(event.target.value as Appearance)}>
+        <Select aria-label="Appearance" value={props.appearance} onChange={(event) => props.onAppearanceChange(event.target.value as Appearance)}>
           <option value="system">System</option><option value="light">Light</option><option value="dark">Dark</option>
-        </select>
+        </Select>
       </label>
       <div className="preference-colors" role="group" aria-label="Accent color">
         {accents.map(({ value, label }) => <button key={value} type="button"
@@ -73,17 +74,17 @@ export function Preferences(props: PreferencesProps) {
         </button>)}
       </div>
       <label className="preference-row">Motion
-        <select aria-label="Motion" value={props.motion} onChange={(event) => props.onMotionChange(event.target.value as Motion)}>
+        <Select aria-label="Motion" value={props.motion} onChange={(event) => props.onMotionChange(event.target.value as Motion)}>
           <option value="system">System</option><option value="reduced">Reduced</option>
-        </select>
+        </Select>
       </label>
     </fieldset>
     <fieldset className="preference-section">
       <legend>Tables</legend>
       <label className="preference-row">Table density
-        <select aria-label="Table density" value={props.density} onChange={(event) => props.onDensityChange(event.target.value as Density)}>
+        <Select aria-label="Table density" value={props.density} onChange={(event) => props.onDensityChange(event.target.value as Density)}>
           <option value="comfortable">Comfortable</option><option value="compact">Compact</option>
-        </select>
+        </Select>
       </label>
       <label className="preference-check"><input type="checkbox" checked={props.showRatingBars}
         onChange={(event) => props.onShowRatingBarsChange(event.target.checked)} />Show rating bars</label>
@@ -91,9 +92,9 @@ export function Preferences(props: PreferencesProps) {
     <fieldset className="preference-section">
       <legend>Currency</legend>
       <label className="preference-row">Currency
-        <select aria-label="Currency" value={props.currency} onChange={(event) => props.onCurrencyChange(event.target.value)}>
+        <Select aria-label="Currency" value={props.currency} onChange={(event) => props.onCurrencyChange(event.target.value)}>
           <option value="EUR">EUR · Euro</option><option value="USD">USD · US dollar</option>
-        </select>
+        </Select>
       </label>
       <label className="preference-row">USD per €1
         <input type="text" inputMode="decimal" value={rateDraft} aria-describedby={`${id}-rate-hint ${id}-rate-notice`}

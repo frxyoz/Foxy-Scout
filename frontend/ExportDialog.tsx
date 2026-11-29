@@ -1,3 +1,4 @@
+import { Select } from "./Select";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { csv, CsvOptions, currencyRow, Row } from "./data";
@@ -62,10 +63,10 @@ export function ExportDialog({ rows, columns, mode, factor, symbol, currency, on
         <h2 id="export-title">Export {mode.toLowerCase()} to CSV</h2>
         <p className="muted">{rows.length.toLocaleString()} matching {mode.toLowerCase()}. Rows follow the current filters and sort order.</p>
         <label>Rows to export
-          <select value={scope} onChange={(e) => setScope(e.target.value)} disabled={busy}>
+          <Select value={scope} onChange={(e) => setScope(e.target.value)} disabled={busy}>
             <option value="all">All matching rows</option>
             <option value="range">Custom row range</option>
-          </select>
+          </Select>
         </label>
         {scope === "range" && <div className="export-range">
           <label>Start at row
@@ -78,17 +79,17 @@ export function ExportDialog({ rows, columns, mode, factor, symbol, currency, on
           </label>
         </div>}
         <label>Columns to export
-          <select value={columnScope} onChange={(e) => setColumnScope(e.target.value)} disabled={busy}>
+          <Select value={columnScope} onChange={(e) => setColumnScope(e.target.value)} disabled={busy}>
             <option value="all">All available columns</option>
             <option value="visible">Current table columns</option>
-          </select>
+          </Select>
         </label>
         <label>Separator
-          <select value={delimiter} onChange={(e) => setDelimiter(e.target.value as NonNullable<CsvOptions["delimiter"]>)} disabled={busy}>
+          <Select value={delimiter} onChange={(e) => setDelimiter(e.target.value as NonNullable<CsvOptions["delimiter"]>)} disabled={busy}>
             <option value=",">Comma (,)</option>
             <option value=";">Semicolon (;)</option>
             <option value={"\t"}>Tab</option>
-          </select>
+          </Select>
         </label>
         <label className="check"><input type="checkbox" checked={headers} disabled={busy}
           onChange={(e) => setHeaders(e.target.checked)} />Include column headers</label>
