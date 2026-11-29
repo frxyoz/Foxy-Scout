@@ -1,10 +1,11 @@
 import { useEffect, useId, useState } from "react";
-import { ColumnRule, Filters } from "./data";
+import { ColumnRule, Filters, defaults, overview } from "./data";
 import "./savedSearches.css";
 
 export type StaffFilters = {
   search: string; age: [number, number]; nations: string[];
   attr: string; min: number; sort: string; columnRules: ColumnRule[];
+  roles: string[]; preferredRoles: string[];
 };
 type SearchSort = { key: string; asc: boolean } | null;
 export type SearchConfiguration =
@@ -16,7 +17,14 @@ export interface SavedSearchesProps {
   disabled: boolean;
   onLoad: (configuration: SearchConfiguration) => void;
 }
-type Entry = { id: string; name: string; configuration: SearchConfiguration };
+type Entry = { id: string; name: string; configuration: SearchConfiguration; builtIn?: boolean };
+export function youthSearch(currency: string, rate: number): Entry {
+  return { id: "builtin-youth-before-pro", name: "Youth prospects — before professional terms", builtIn: true,
+    configuration: { mode: "Players", filters: { ...structuredClone(defaults), age: [15, 16], pa: [150, 200], sort: "PA",
+      columnRules: [{ column: "ContractType", operator: "eq", value: "Youth" },
+        { column: "ProfessionalContractSigned", operator: "boolean", value: "false" }] },
+      sort: { key: "PA", asc: false }, group: "Overview", columns: [...overview, "ContractType", "ProfessionalContractSigned"], currency, rate } };
+}
 const storageKey = "foxy-saved-searches-v1";
 const isObject = (value: unknown): value is Record<string, unknown> => !!value && typeof value === "object" && !Array.isArray(value);
 const isText = (value: unknown): value is string => typeof value === "string" && value.length <= 1000;
@@ -41,8 +49,8 @@ function parseConfiguration(value: unknown): SearchConfiguration | null {
   const common = { group: value.group, currency: String(value.currency), rate: value.rate,
     sort: value.sort === null ? null : { key: value.sort.key as string, asc: value.sort.asc as boolean } };
   if (value.mode === "Staff") {
-    if (!isText(f.attr)) return null;
-    return { ...common, mode: "Staff", filters: { ...shared, attr: f.attr } };
+    if (!isText(f.attr) || (f.roles !== undefined && !isTexts(f.roles)) || (f.preferredRoles !== undefined && !isTexts(f.preferredRoles))) return null;
+    return { ...common, mode: "Staff", filters: { ...shared, attr: f.attr, roles: (f.roles as string[] | undefined)?.slice() || [], preferredRoles: (f.preferredRoles as string[] | undefined)?.slice() || [] } };
   }
   if (!isText(f.club) || !isRange(f.ca) || !isRange(f.pa) || !isRange(f.rating) || !isRange(f.potential)
     || !isTexts(f.positions) || !isNumber(f.max) || !isText(f.basis) || !isText(f.scenario)
@@ -81,7 +89,7 @@ export function SavedSearches({ mode, configuration, disabled, onLoad }: SavedSe
   const [name, setName] = useState("");
   const [nameError, setNameError] = useState("");
   const [selectedId, setSelectedId] = useState("");
-  const options = entries.filter(entry => entry.configuration.mode === mode);
+  const options = [...(mode === "Players" ? [youthSearch(configuration.currency, configuration.rate)] : []), ...entries.filter(entry => entry.configuration.mode === mode)];
   const selected = options.find(entry => entry.id === selectedId);
   useEffect(() => { setName(""); setNameError(""); setSelectedId(""); }, [mode]);
 
@@ -134,6 +142,7 @@ export function SavedSearches({ mode, configuration, disabled, onLoad }: SavedSe
           if (entry) load(entry); else setMessage("");
         }}><option value="">Choose a search to apply…</option>{options.map(entry => <option key={entry.id} value={entry.id}>{entry.name}</option>)}</select>
       </>}
+      {selected?.builtIn && <p className="filter-hint">Built-in: ages 15–16, PA 150+, youth terms and no decoded signed professional contract, highest PA first. Check Approach to Sign in FM for eligibility and any compensation. Change filters and save under a new name to customize.</p>}
       <label htmlFor={`${id}-name`}>Search name</label>
       <div className="saved-search-name">
         <input id={`${id}-name`} type="text" maxLength={80} value={name} aria-invalid={!!nameError} aria-describedby={nameError ? `${id}-name-error` : undefined} placeholder="e.g. Young prospects"
@@ -148,18 +157,18 @@ export function SavedSearches({ mode, configuration, disabled, onLoad }: SavedSe
           <button type="button" disabled={!selected} onClick={() => {
             if (selected) load(selected);
           }}>Load search</button>
-          <button type="button" disabled={!selected || disabled} title="Replace saved filters with the current view" onClick={() => {
-            if (!selected) return;
+          <button type="button" disabled={!selected || selected.builtIn || disabled} title="Replace saved filters with the current view" onClick={() => {
+            if (!selected || selected.builtIn) return;
             const config = currentConfiguration();
             if (config) persist(entries.map(entry => entry.id === selected.id ? { ...entry, configuration: config } : entry), `Updated “${selected.name}”.`);
           }}>Update search</button>
-          <button type="button" disabled={!selected || !name.trim() || name.trim() === selected.name} onClick={() => {
-            if (!selected) return;
+          <button type="button" disabled={!selected || selected.builtIn || !name.trim() || name.trim() === selected.name} onClick={() => {
+            if (!selected || selected.builtIn) return;
             const nextName = validName(selected.id);
             if (nextName && persist(entries.map(entry => entry.id === selected.id ? { ...entry, name: nextName } : entry), `Renamed to “${nextName}”.`)) setName(nextName);
           }}>Rename search</button>
-          <button type="button" disabled={!selected} onClick={() => {
-            if (selected && persist(entries.filter(entry => entry.id !== selected.id), `Deleted “${selected.name}”.`)) { setSelectedId(""); setName(""); setNameError(""); }
+          <button type="button" disabled={!selected || selected.builtIn} onClick={() => {
+            if (selected && !selected.builtIn && persist(entries.filter(entry => entry.id !== selected.id), `Deleted “${selected.name}”.`)) { setSelectedId(""); setName(""); setNameError(""); }
           }}>Delete search</button>
         </div>
       </>}

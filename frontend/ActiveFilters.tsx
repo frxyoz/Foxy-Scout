@@ -22,6 +22,7 @@ export function ActiveFilters({mode,players,staff,currency,onPlayerChange,onStaf
   if(players.listing!=='All')player('listing','All',`Listing: ${players.listing}`);
   if(players.contract!=='All'||players.contractFrom||players.contractTo)chips.push({id:'contract',label:players.contract==='All'?`Contract: ${players.contractFrom||'any date'} to ${players.contractTo||'any date'}`:`Contract: ${players.contract}`,remove:()=>onPlayerChange(f=>({...f,contract:'All',contractFrom:'',contractTo:''}))});
  }else{
+  for(const key of ['roles','preferredRoles'] as const)for(const value of staff[key])chips.push({id:`${key}-${value}`,label:`${key==='roles'?'Current role':'Preferred role'}: ${value}`,remove:()=>onStaffChange(f=>({...f,[key]:f[key].filter(item=>item!==value)}))});
   if(staff.search)worker('search','',`Search: ${staff.search}`);
   if(staff.age[0]!==18||staff.age[1]!==80)worker('age',[18,80],`Age: ${staff.age[0]}–${staff.age[1]}`);
   if(staff.attr!=='Attacking'||staff.min!==1)chips.push({id:'attribute',label:`${staff.attr}: at least ${staff.min}`,remove:()=>onStaffChange(f=>({...f,attr:'Attacking',min:1}))});

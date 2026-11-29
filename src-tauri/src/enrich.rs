@@ -70,6 +70,8 @@ pub fn enrich_players(players: &mut [Value], game_date: &str) {
             n(p, "wage") * 65
         };
         let mut row = json!({"Name":p["name"],"UID":n(p,"uid"),"Nation":p["nation"].as_str().unwrap_or(""),"Club":p["club"].as_str().filter(|s|!s.is_empty()).unwrap_or("-"),"Age":p["age"],"CA":p["ca"],"PA":p["pa"],"Diff":n(p,"pa")-n(p,"ca"),"Rep":n(p,"reputation"),"BestPos":pos_str,"Height":n(p,"height"),"Weight":if n(p,"weight")==0{Value::Null}else{p["weight"].clone()},"Foot":p["foot"].as_str().unwrap_or(""),"LeftFoot":foot(n(&a,"LF")),"RightFoot":foot(n(&a,"RF")),"DoB":dob,"Contract":contract,"Wage":if wage==0{Value::Null}else{json!(wage)},"Gender":p["gender"].as_str().unwrap_or("M")});
+        row["ContractType"] = p["contract_terms"].clone();
+        row["ProfessionalContractSigned"] = p["professional_contract_signed"].clone();
         let report = ratings::player_role_report(&a, &pos, n(p, "ca"), n(p, "pa"), n(p, "age"));
         let listing_flags = p["contract_listing_flags"].as_u64();
         row["TransferListed"] = json!(listing_flags.map(|flags| flags & 1 != 0));

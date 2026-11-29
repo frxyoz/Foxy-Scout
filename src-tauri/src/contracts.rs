@@ -77,6 +77,28 @@ pub fn read_release_clauses(
     }
     None
 }
+// FM24 terms header: gate u16=5 and type byte, then 16 bytes up to
+// the clause table marker. The expiry date alone does not identify youth terms.
+fn terms_type(data: &[u8], anchor: usize, lo: usize, hi: usize) -> Option<u8> {
+    if !(lo <= anchor && anchor < hi && hi <= data.len()) { return None; }
+    let marker = [255, 255, 255, 255, 255, 255, 255, 255, 0, 0, 0];
+    let start = lo.max(anchor.saturating_sub(600));
+    for relative in data.get(start..anchor)?.windows(11).enumerate().rev()
+        .filter_map(|(i, bytes)| (bytes == marker).then_some(i)) {
+        let at = start + relative;
+        if at < lo + 19 || at + 12 > anchor { continue; }
+        let count = data[at + 11] as usize;
+        if count > 64 || at + 12 + count * 8 > anchor { continue; }
+        if (0..count).any(|i| u16_at(data, at + 18 + i * 8).is_none_or(|k| k > 0x3f)) { continue; }
+        if u16_at(data, at - 19) == Some(5) {
+            return data.get(at - 17).copied().filter(|kind| *kind <= 4);
+        }
+    }
+    None
+}
+fn terms_label(kind: u8) -> &'static str {
+    match kind { 0 => "Part-time", 1 => "Full-time", 2 => "Amateur", 3 => "Youth", 4 => "Non-contract", _ => unreachable!() }
+}
 pub fn find_anchor(data: &[u8], lo: usize, hi: usize) -> Option<usize> {
     let tail = [3, 4, 0, 0, 0];
     if lo >= hi || hi > data.len() {
@@ -87,7 +109,7 @@ pub fn find_anchor(data: &[u8], lo: usize, hi: usize) -> Option<usize> {
             continue;
         }
         let a = k - 1;
-        if a + 48 > data.len() || data.get(a + 12..a + 14) != Some(&[0, 0]) {
+        if a + 48 > hi || data.get(a + 12..a + 14) != Some(&[0, 0]) {
             continue;
         }
         let day = u16_at(data, a + 26)?;
@@ -165,13 +187,15 @@ pub fn extract_contracts_v2(data: &[u8], records: &mut [Value], fm_version: i32,
         .collect();
     offsets.sort_unstable();
     for rec in records {
-        for (k,v)in json!({"release_clauses":null,"contract_end":null,"contract_end_day":0,"contract_end_year":0,"contract_type":null,"contract_offset":null,"contract_listing_flags":null,"contract_start_season":0,"wage":0,"wage_annual_usd":0,"wage_bonus":0,"signed":null}).as_object().unwrap(){rec[k]=v.clone()}
+        for (k,v)in json!({"release_clauses":null,"contract_end":null,"contract_end_day":0,"contract_end_year":0,"contract_type":null,"contract_offset":null,"contract_listing_flags":null,"contract_start_season":0,"wage":0,"wage_annual_usd":0,"wage_bonus":0,"signed":null,"contract_terms":null,"professional_contract_signed":null}).as_object().unwrap(){rec[k]=v.clone()}
         let off = rec["offset"].as_u64().unwrap_or(0) as usize;
         if off + size >= data.len() {
             continue;
         }
         if u32_at(data, off + club_off) == Some(u32::MAX) {
             rec["contract_type"] = json!("None");
+            rec["contract_terms"] = json!("None");
+            rec["professional_contract_signed"] = json!(false);
             continue;
         }
         let j = offsets.partition_point(|v| *v <= off);
@@ -195,12 +219,65 @@ pub fn extract_contracts_v2(data: &[u8], records: &mut [Value], fm_version: i32,
             rec["release_clauses"] = json!(read_release_clauses(
                 data, anchor, lo, clause_hi, fm_version
             ));
+            if fm_version == 24 {
+                if let Some(kind) = terms_type(data, anchor, lo, clause_hi) {
+                    rec["contract_terms"] = json!(terms_label(kind));
+                    let mut professional = kind <= 1;
+                    let mut known = true;
+                    let mut cursor = anchor + 44;
+                    // A youth can already have signed future professional terms.
+                    // Stay inside this person's structural object when checking them.
+                    while let Some(next_anchor) = find_anchor(data, cursor, clause_hi) {
+                        match terms_type(data, next_anchor, cursor, clause_hi) {
+                            Some(next_kind) => professional |= next_kind <= 1,
+                            None => known = false,
+                        }
+                        cursor = next_anchor + 44;
+                    }
+                    rec["professional_contract_signed"] = if professional { json!(true) }
+                        else if known { json!(false) } else { Value::Null };
+                }
+            }
         }
     }
 }
 #[cfg(test)]
 mod tests {
     use super::*;
+    fn terms_fixture(data: &mut [u8], anchor: usize, kind: u8) {
+        data[anchor - 36..anchor - 34].copy_from_slice(&5u16.to_le_bytes());
+        data[anchor - 34] = kind;
+        data[anchor - 17..anchor - 9].fill(255);
+        data[anchor..anchor + 6].copy_from_slice(&[255, 3, 4, 0, 0, 0]);
+        data[anchor + 26..anchor + 28].copy_from_slice(&182u16.to_le_bytes());
+        data[anchor + 28..anchor + 30].copy_from_slice(&2035u16.to_le_bytes());
+    }
+    #[test]
+    fn youth_terms_distinguish_future_professional_signatures_and_unknowns() {
+        let mut data = vec![0; 650];
+        data[15..19].copy_from_slice(&1u32.to_le_bytes());
+        terms_fixture(&mut data, 200, 3);
+        let record = || json!({"offset":0,"obj_end":640});
+        let mut records = vec![record()];
+        extract_contracts_v2(&data, &mut records, 24, 2031);
+        assert_eq!(records[0]["contract_terms"], "Youth");
+        assert_eq!(records[0]["professional_contract_signed"], false);
+        terms_fixture(&mut data, 400, 1);
+        extract_contracts_v2(&data, &mut records, 24, 2031);
+        assert_eq!(records[0]["contract_terms"], "Youth");
+        assert_eq!(records[0]["professional_contract_signed"], true);
+        data[364] = 0; // A second contract block with unreadable terms is unknown.
+        extract_contracts_v2(&data, &mut records, 24, 2031);
+        assert!(records[0]["professional_contract_signed"].is_null());
+        // Another person's contract must not exclude this youth.
+        records[0]["obj_end"] = json!(350);
+        extract_contracts_v2(&data, &mut records, 24, 2031);
+        assert_eq!(records[0]["professional_contract_signed"], false);
+        data[164] = 0; // Unreadable terms, despite a valid expiry date.
+        extract_contracts_v2(&data, &mut records, 24, 2031);
+        assert!(records[0]["contract_terms"].is_null());
+        assert!(records[0]["professional_contract_signed"].is_null());
+    }
     #[test]
     fn fm24_contract_listing_flags_are_before_the_event_ring() {
         // Local FM24 contract prefixes covering low flag bits 0, 1, 2, 3.

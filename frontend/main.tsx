@@ -5,6 +5,8 @@ import {
   Row,
   groups,
   staffGroups,
+  staffPreferenceRoles,
+  matchesStaffRoles,
   names,
   labels,
   positions,
@@ -167,7 +169,7 @@ function Multi({
   const root = useRef<HTMLDetailsElement>(null);
   const toggle = (option: string) => onChange(value.includes(option) ? value.filter(item => item !== option) : [...value, option]);
   useEffect(() => {
-    const dismiss = (event: PointerEvent) => {
+    const dismiss = (event: MouseEvent) => {
       if (!root.current?.contains(event.target as Node)) root.current?.removeAttribute("open");
     };
     const escape = (event: KeyboardEvent) => {
@@ -176,9 +178,9 @@ function Multi({
         root.current.querySelector("summary")?.focus();
       }
     };
-    document.addEventListener("pointerdown", dismiss);
+    document.addEventListener("click", dismiss);
     document.addEventListener("keydown", escape);
-    return () => { document.removeEventListener("pointerdown", dismiss); document.removeEventListener("keydown", escape); };
+    return () => { document.removeEventListener("click", dismiss); document.removeEventListener("keydown", escape); };
   }, []);
   return (
     <fieldset className="multi-filter">
@@ -188,14 +190,14 @@ function Multi({
           line.map((option, column) => option && options.includes(option) ? <button key={option} type="button" style={{ gridRow: row + 1, gridColumn: column + 1 }} aria-pressed={value.includes(option)} onClick={() => toggle(option)}>{option}</button> : null)
         )}
       </div> : <details className="multi-disclosure" ref={root} onToggle={() => { if (!root.current?.open) setQuery(""); }}>
-        <summary>{value.length ? `${value.length} selected` : "Any nationality"}</summary>
+        <summary>{value.length ? `${value.length} selected` : label === "Nationality" ? "Any nationality" : `Any ${label.toLowerCase()}`}</summary>
         <div className="multi-content">
-          <input type="search" aria-label={`Find ${label.toLowerCase()}`} placeholder="Find a nationality…" value={query} onChange={event => setQuery(event.target.value)} />
+          <input type="search" aria-label={`Find ${label.toLowerCase()}`} placeholder={label === "Nationality" ? "Find a nationality…" : "Find a role…"} value={query} onChange={event => setQuery(event.target.value)} />
           <div className="multi-options" role="group" aria-label={label}>
             {options.filter(option => option.toLowerCase().includes(query.trim().toLowerCase())).map(option => <label className="check" key={option}>
               <input type="checkbox" checked={value.includes(option)} onChange={() => toggle(option)} />{option}
             </label>)}
-            {!options.some(option => option.toLowerCase().includes(query.trim().toLowerCase())) && <p className="muted">No nationalities found.</p>}
+            {!options.some(option => option.toLowerCase().includes(query.trim().toLowerCase())) && <p className="muted">{label === "Nationality" ? "No nationalities found." : "No roles found."}</p>}
           </div>
         </div>
       </details>}
@@ -734,6 +736,7 @@ function Report({
       {scoutingRecord}
       {staff ? (
         <>
+          <Details items={[["Current role", row.Role], ["Preferred roles (15+/20)", row.PreferredRoles]]} />
           <Tabs
             label="Staff report section"
             options={Object.keys(staffGroups)}
@@ -855,6 +858,8 @@ function Report({
                 items={[
                   ["Club", row.Club],
                   ["Contract until", row.Contract],
+                  ["Contract type", row.ContractType],
+                  ["Professional contract signed", row.ProfessionalContractSigned == null ? "Unknown" : row.ProfessionalContractSigned ? "Yes" : "No"],
                   ["Annual wage", money(row.Wage)],
                   [
                     "Market value range",
@@ -908,7 +913,7 @@ function Comparison({
   const [savedGroup, setGroup] = useSaved(staff ? "foxy-staff-compare-group" : "foxy-compare-group", "Overview");
   const options = staff ? ["Overview", ...Object.keys(staffGroups)] : ["Overview", ...Object.keys(groups), "Contract & bio"];
   const group = options.includes(savedGroup) ? savedGroup : "Overview";
-  const keys = staff ? (group === "Overview" ? ["Nation", "Age", "CA", "PA", "Reputation", "Attacking", "Defending", "Judging Player Ability", "Judging Player Potential", "Physiotherapy"] : staffGroups[group]) :
+  const keys = staff ? (group === "Overview" ? ["Nation", "Age", "CA", "PA", "Role", "PreferredRoles", "Reputation", "Attacking", "Defending", "Judging Player Ability", "Judging Player Potential", "Physiotherapy"] : staffGroups[group]) :
     group === "Overview"
       ? [
           "BestPos",
@@ -1065,6 +1070,7 @@ function App() {
       search: "",
       age: [18, 80] as [number, number],
       nations: [] as string[],
+      roles: [] as string[], preferredRoles: [] as string[],
       attr: "Attacking",
       min: 1,
       sort: "CA",
@@ -1143,7 +1149,7 @@ function App() {
   );
   const searchableColumns = useMemo(() => searchColumns(
     mode === "Staff" ? staff : players,
-    mode === "Staff" ? ["Name", "Nation", "Age", "CA", "PA", "UID", ...Object.values(staffGroups).flat()] : ["Name", ...extras, ...Object.values(groups).flat(), ...positions.map(p => "Pos_" + p)],
+    mode === "Staff" ? ["Name", "Nation", "Age", "CA", "PA", "UID", "Role", "PreferredRoles", ...staffPreferenceRoles.map(role => `RolePreference_${role}`), ...Object.values(staffGroups).flat()] : ["Name", ...extras, ...Object.values(groups).flat(), ...positions.map(p => "Pos_" + p)],
   ), [snapshot, staff, mode]);
   const filteredStaff = useMemo(
     () =>
@@ -1155,6 +1161,7 @@ function App() {
             r[sfApplied.attr] >= sfApplied.min &&
             (!sfApplied.nations.length ||
               sfApplied.nations.includes(r.Nation)) &&
+            matchesStaffRoles(r, sfApplied.roles, sfApplied.preferredRoles) &&
             matchesSearch(r, sfApplied.search, factor) &&
             matchesColumnRules(r, sfApplied.columnRules, factor),
         )
@@ -1204,6 +1211,7 @@ function App() {
           "PA",
           ...(staffGroup === "Overview"
             ? [
+                "Role", "PreferredRoles",
                 "Judging Player Ability",
                 "Judging Player Potential",
                 "Physiotherapy",
@@ -1673,6 +1681,11 @@ function App() {
               value={sf.nations}
               onChange={(v) => setSf({ ...sf, nations: v })}
             />
+            <Multi label="Current role" options={[...new Set(staff.map(row => row.Role).filter((role): role is string => typeof role === "string" && !!role))].sort()}
+              value={sf.roles} onChange={roles => setSf({ ...sf, roles })} />
+            <Multi label="Preferred role" options={staffPreferenceRoles} value={sf.preferredRoles}
+              onChange={preferredRoles => setSf({ ...sf, preferredRoles })} />
+            <p className="filter-hint">Preferred roles match a saved job preference rating of at least 15/20. Use column filters for another minimum. Missing roles do not match.</p>
             <Field label="Required staff attribute">
               <select
                 value={sf.attr}
@@ -1715,7 +1728,7 @@ function App() {
               <button className="primary" type="submit" disabled={sf.columnRules.some(rule => !!ruleError(rule))}>Apply staff filters</button>
               <p className="filter-state" role="status">{filtersPending ? "Changes ready to apply" : "Filters are up to date"}<span>Enter to apply</span></p>
               <button type="button" className="text-button" onClick={() => {
-                const reset = { search: "", age: [18, 80] as [number, number], nations: [] as string[], attr: "Attacking", min: 1, sort: "CA", columnRules: [] as ColumnRule[] };
+                const reset = { search: "", age: [18, 80] as [number, number], nations: [] as string[], roles: [] as string[], preferredRoles: [] as string[], attr: "Attacking", min: 1, sort: "CA", columnRules: [] as ColumnRule[] };
                 setSf(reset); setSfApplied(reset); setSort(null);
               }}>Reset staff filters</button>
             </div>
@@ -1884,7 +1897,7 @@ function App() {
                 ...(shortlist ? [{id:"shortlist",label:`Shortlist: ${shortlist.name}`,remove:()=>setActiveList("")}] : []),
                 ...(playerTag ? [{id:"tag",label:`Tag: ${playerTag}`,remove:()=>setPlayerTag("")}] : []),
               ] : []}
-              onClear={() => { if (mode === "Players") { const reset = {...defaults, sort: filters.sort}; setFilters(reset); setDraft(reset); setActiveList(""); setPlayerTag(""); } else { const reset = {search:"",age:[18,80] as [number,number],nations:[],attr:"Attacking",min:1,sort:sfApplied.sort,columnRules:[]};setSf(reset);setSfApplied(reset); } }} />
+              onClear={() => { if (mode === "Players") { const reset = {...defaults, sort: filters.sort}; setFilters(reset); setDraft(reset); setActiveList(""); setPlayerTag(""); } else { const reset = {search:"",age:[18,80] as [number,number],nations:[],roles:[],preferredRoles:[],attr:"Attacking",min:1,sort:sfApplied.sort,columnRules:[]};setSf(reset);setSfApplied(reset); } }} />
             {mode === "Staff" && (
               <div className="staff-summary">
                 <span>

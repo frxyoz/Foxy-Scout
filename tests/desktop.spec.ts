@@ -43,7 +43,7 @@ test('compact multi-selects toggle immediately, filter, reset and respect reduce
  await page.getByRole('button',{name:'Apply filters',exact:true}).click();
  await expect(page.locator('.results tbody tr[aria-label]')).toHaveCount(6);
  await page.getByRole('button',{name:'Staff',exact:true}).click();
- const nationality=page.locator('.multi-disclosure');
+ const nationality=page.locator('fieldset').filter({has:page.locator('legend').getByText('Nationality',{exact:true})}).locator('.multi-disclosure');
  await nationality.locator('summary').click();
  const first=nationality.getByRole('checkbox').first();
  const name=await first.locator('..').innerText();
@@ -56,7 +56,7 @@ test('compact multi-selects toggle immediately, filter, reset and respect reduce
  await expect(nationality.locator('summary')).toHaveText('Any nationality');
  await page.emulateMedia({reducedMotion:'reduce'});
  await nationality.locator('summary').click();
- expect(await page.locator('.multi-content').evaluate(el=>getComputedStyle(el).animationName)).toBe('none');
+ expect(await nationality.locator('.multi-content').evaluate(el=>getComputedStyle(el).animationName)).toBe('none');
  await page.screenshot({path:'test-results/minimal-filters-light.png',fullPage:true});
  await page.getByRole('button',{name:'Players',exact:true}).click();
  await page.getByRole('button',{name:'Settings',exact:true}).click();

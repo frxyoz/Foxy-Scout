@@ -260,3 +260,61 @@ test('choosing a saved search immediately restores its filters and results',asyn
  await expect(rows(page)).toHaveCount(1);
  await expect(panel.getByRole('status')).toHaveText('Loaded “Young shortlist”.');
 });
+
+test('built-in youth search applies immediately, survives reload, and remains immutable',async({page})=>{
+ const data=structuredClone(fixture);
+ const youth={...data.players[0],Age:16,PA:180,ContractType:'Youth',ProfessionalContractSigned:false};
+ data.players=[{...youth,UID:301,Name:'Eligible Youth'},
+  {...youth,UID:302,Name:'Signed Future Pro',ProfessionalContractSigned:true},
+  {...youth,UID:303,Name:'Unknown Terms',ProfessionalContractSigned:null},
+  {...youth,UID:304,Name:'Younger Prospect',Age:15,PA:190},
+  {...youth,UID:305,Name:'Older Youth',Age:17},
+  {...youth,UID:306,Name:'Lower Potential',PA:140}];
+ await setup(page,data);
+ const panel=await openSaved(page);
+ await panel.getByLabel('Saved searches',{exact:true}).selectOption('builtin-youth-before-pro');
+ await expect(rows(page)).toHaveCount(2);
+ await expect(rows(page).first()).toHaveAttribute('aria-label','Open Younger Prospect');
+ for(const name of ['Update search','Rename search','Delete search'])await expect(panel.getByRole('button',{name,exact:true})).toBeDisabled();
+ await panel.getByLabel('Search name',{exact:true}).fill('My youth search');
+ await panel.getByRole('button',{name:'Save search',exact:true}).click();
+ await expect(panel.getByRole('button',{name:'Delete search',exact:true})).toBeEnabled();
+ await page.screenshot({path:'test-results/youth-search.png',fullPage:true});
+ await page.reload();await page.getByRole('button',{name:'Load FM24 save',exact:true}).click();
+ await saved(page).getByLabel('Saved searches',{exact:true}).selectOption('builtin-youth-before-pro');
+ await expect(rows(page)).toHaveCount(2);
+ await page.getByRole('button',{name:'Staff',exact:true}).click();
+ await expect(saved(page).getByRole('option',{name:'Youth prospects — before professional terms',exact:true})).toHaveCount(0);
+});
+
+test('staff current role and preferred roles apply, save, reset and export independently',async({page})=>{
+ const data=structuredClone(fixture);
+ data.staff=[{...data.staff[0],Role:'Coach',PreferredRoles:'Manager',RolePreference_Manager:20},
+  {...data.staff[0],uid:201,name:'Other Coach',Role:'Coach',PreferredRoles:'Scout',RolePreference_Manager:10},
+  {...data.staff[0],uid:202,name:'Unknown Coach',Role:null,PreferredRoles:null}];
+ await setup(page,data);
+ await page.getByRole('button',{name:'Staff',exact:true}).click();
+ const current=page.locator('fieldset').filter({has:page.locator('legend').getByText('Current role',{exact:true})});
+ const preferred=page.locator('fieldset').filter({has:page.locator('legend').getByText('Preferred role',{exact:true})});
+ await current.locator('summary').click();await current.getByLabel('Coach',{exact:true}).check();
+ await preferred.locator('summary').click();await preferred.getByLabel('Manager',{exact:true}).check();
+ await page.getByRole('button',{name:'Apply staff filters',exact:true}).click();
+ await expect(rows(page)).toHaveCount(1);
+ await expect(rows(page).first()).toContainText('Manager');
+ const panel=await openSaved(page);await panel.getByLabel('Search name',{exact:true}).fill('Future managers');
+ await panel.getByRole('button',{name:'Save search',exact:true}).click();
+ await page.getByRole('button',{name:'Reset staff filters',exact:true}).click();
+ await expect(rows(page)).toHaveCount(3);
+ await panel.getByLabel('Saved searches',{exact:true}).selectOption('');
+ await panel.getByLabel('Saved searches',{exact:true}).selectOption({label:'Future managers'});
+ await expect(rows(page)).toHaveCount(1);
+ await page.screenshot({path:'test-results/staff-role-search.png',fullPage:true});
+ await page.getByRole('button',{name:'Export CSV',exact:true}).click();
+ await page.getByRole('dialog').getByRole('button',{name:'Save CSV',exact:true}).click();
+ const exports=await page.evaluate(()=>(window as any).__exports);
+ expect(exports[0].contents).toContain('Example Coach');
+ expect(exports[0].contents).not.toContain('Other Coach');
+ await page.getByRole('button',{name:'Remove filter: Current role: Coach',exact:true}).click();
+ await page.getByRole('button',{name:'Remove filter: Preferred role: Manager',exact:true}).click();
+ await expect(rows(page)).toHaveCount(3);
+});

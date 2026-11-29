@@ -88,6 +88,13 @@ export const staffGroups: Record<string, string[]> = {
     "Tactical Knowledge",
   ],
 };
+export const staffPreferenceRoles = ["Manager", "Assistant Manager", "Coach", "Physio", "Scout", "Goalkeeping Coach", "Fitness Coach", "Director of Football", "Head of Youth Development", "Loan Manager", "Technical Director", "Chief Data Analyst", "Sports Scientist", "Set Piece Coach"];
+export function matchesStaffRoles(row: Row, roles: string[], preferred: string[]): boolean {
+  return (!roles.length || roles.includes(row.Role)) && (!preferred.length || preferred.some(role => {
+    const rating = row[`RolePreference_${role}`];
+    return typeof rating === "number" && rating >= 15;
+  }));
+}
 export const names: Record<string, string> = {
   Cor: "Corners",
   Cro: "Crossing",
@@ -154,6 +161,9 @@ export const names: Record<string, string> = {
 };
 export const labels: Record<string, string> = {
   Name: "Player",
+  ContractType: "Contract type",
+  ProfessionalContractSigned: "Professional contract signed",
+  PreferredRoles: "Preferred roles (15+/20)",
   BestPos: "Position",
   Nation: "Country",
   Diff: "PA − CA",
@@ -227,6 +237,8 @@ export const extras = [
   "LoanListed",
   "SaleValueBasis",
   "Contract",
+  "ContractType",
+  "ProfessionalContractSigned",
   "Wage",
   "Personality",
   "UID",
@@ -426,7 +438,7 @@ export function csv(
 export type ColumnKind = "number" | "text" | "boolean" | "date";
 export type SearchColumn = { key: string; label: string; kind: ColumnKind };
 export type ColumnRule = { column: string; operator: string; value: string };
-export const columnLabel = (key: string) => labels[key] || names[key] || key.replace(/^Pos_/, "Position: ").replace(/([a-z])([A-Z])/g, "$1 $2");
+export const columnLabel = (key: string) => labels[key] || names[key] || key.replace(/^RolePreference_/, "Role preference /20: ").replace(/^Pos_/, "Position: ").replace(/([a-z])([A-Z])/g, "$1 $2");
 export function searchColumns(rows: Row[], candidates: string[]): SearchColumn[] {
   const kinds = new Map<string, ColumnKind>();
   for (const row of rows) {
@@ -438,8 +450,8 @@ export function searchColumns(rows: Row[], candidates: string[]): SearchColumn[]
   }
   const numeric = new Set(["Age", "CA", "PA", "Diff", "Rep", "Reputation", "RoleRtg", "PotRtg", "UID", "Height", "Weight", ...Object.values(groups).flat(), ...Object.values(staffGroups).flat()]);
   for (const key of candidates) if (!kinds.has(key)) kinds.set(key,
-    isMoney(key) || numeric.has(key) || key.startsWith("Pos_") ? "number"
-    : ["TransferListed", "LoanListed"].includes(key) ? "boolean" : "text");
+    isMoney(key) || numeric.has(key) || key.startsWith("Pos_") || key.startsWith("RolePreference_") ? "number"
+    : ["TransferListed", "LoanListed", "ProfessionalContractSigned"].includes(key) ? "boolean" : "text");
   return [...kinds].map(([key, kind]) => ({ key, label: columnLabel(key), kind: key === "DoB" || key === "Contract" ? "date" as const : kind }))
     .sort((a, b) => a.label.localeCompare(b.label));
 }

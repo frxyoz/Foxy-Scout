@@ -1171,7 +1171,7 @@ aside > .tabs .active { box-shadow: 0 1px 2px #00000008; }
 
 /* Keep filter actions within reach while the open sections scroll. */
 aside form { position: relative; }
-aside { scroll-padding-block: 16px 112px; }
+aside { scroll-padding-block: 16px max(112px, 10em); }
 .filter-actions {
   position: sticky;
   bottom: -21px;
@@ -1191,7 +1191,7 @@ aside { scroll-padding-block: 16px 112px; }
 .filter-actions > .filter-state span { flex-shrink: 0; align-self: center; }
 aside form > details > summary:hover { color: var(--accent); }
 @media (max-width: 650px) {
-  aside form { scroll-padding-bottom: 96px; }
+  aside form { scroll-padding-bottom: max(96px, 10em); }
   .filter-actions { bottom: 0; margin: 12px 0 0; padding: 10px 0; }
 }
 

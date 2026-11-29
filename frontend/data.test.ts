@@ -168,3 +168,32 @@ describe("display currency and CSV", () => {
     expect(result).not.toContain("RoleReport");
   });
 });
+
+describe("recruitment searches", () => {
+  it("matches only confirmed youth terms without a signed professional contract", async () => {
+    const { youthSearch } = await import("./SavedSearches");
+    const preset = youthSearch("EUR", 1.2).configuration;
+    if (preset.mode !== "Players") throw new Error("Expected player preset");
+    const youth = { ...rows[0], Age: 16, PA: 180, ContractType: "Youth", ProfessionalContractSigned: false };
+    const input = [
+      { ...youth, UID: 1 }, { ...youth, UID: 2, Age: 15, PA: 190 },
+      { ...youth, UID: 3, Age: 17 }, { ...youth, UID: 4, PA: 149 },
+      { ...youth, UID: 5, ContractType: "Full-time" },
+      { ...youth, UID: 6, ProfessionalContractSigned: true },
+      { ...youth, UID: 7, ProfessionalContractSigned: null },
+      { ...youth, UID: 8, ContractType: null },
+    ];
+    expect(filterPlayers(input, preset.filters, "2031-08-17", 1).map(row => row.UID)).toEqual([2, 1]);
+  });
+  it("keeps current jobs distinct from preferences and excludes unknown ratings", async () => {
+    const { matchesStaffRoles, searchColumns } = await import("./data");
+    const coach = { Role: "Coach", "RolePreference_Manager": 20, "RolePreference_Coach": 10 };
+    expect(matchesStaffRoles(coach, ["Coach"], ["Manager"])).toBe(true);
+    expect(matchesStaffRoles(coach, ["Manager"], [])).toBe(false);
+    expect(matchesStaffRoles(coach, [], ["Coach"])).toBe(false);
+    for (const rating of [null, undefined, 0, 14]) {
+      expect(matchesStaffRoles({ "RolePreference_Manager": rating }, [], ["Manager"])).toBe(false);
+    }
+    expect(searchColumns([], ["RolePreference_Manager", "ProfessionalContractSigned"]).map(c => c.kind)).toEqual(["boolean", "number"]);
+  });
+});
