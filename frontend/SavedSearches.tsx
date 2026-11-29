@@ -82,6 +82,16 @@ function readEntries(): { entries: Entry[]; message: string } {
   }
 }
 
+function SearchIcon({ action }: { action: "save" | "load" | "update" | "rename" | "delete" }) {
+  return <svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round">
+    {action === "save" ? <><path d="M19 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h12l4 4v12a2 2 0 0 1-2 2Z"/><path d="M7 3v6h10V3M7 21v-8h10v8"/></>
+      : action === "load" ? <><path d="M12 3v12m-5-5 5 5 5-5M4 15v5h16v-5"/></>
+      : action === "update" ? <><path d="M20 7v5h-5M4 17v-5h5"/><path d="M6 7a7 7 0 0 1 12-1l2 3M4 15l2 3a7 7 0 0 0 12-1"/></>
+      : action === "rename" ? <><path d="m14 5 5 5M4 20l5-1L21 7a2 2 0 0 0-5-5L4 14v6Z"/></>
+      : <><path d="M3 6h18M9 6V3h6v3M5 6l1 15h12l1-15M10 10v7m4-7v7"/></>}
+  </svg>;
+}
+
 export function SavedSearches({ mode, configuration, disabled, onLoad }: SavedSearchesProps) {
   const id = useId();
   const [initial] = useState(readEntries);
@@ -134,7 +144,7 @@ export function SavedSearches({ mode, configuration, disabled, onLoad }: SavedSe
   return <details className="saved-searches" open>
     <summary>Saved searches{options.length > 0 ? ` (${options.length})` : ""}</summary>
     <div className="saved-searches-content">
-      <p className="filter-hint">{options.length ? "Choose to apply. Update replaces saved filters." : "Name your current filters to save a search."}</p>
+      <p className="filter-hint">{options.length ? "Choose a search to apply its filters." : "Name your current filters to save a search."}</p>
       {options.length > 0 && <>
         <label htmlFor={`${id}-saved`}>Saved searches</label>
         <Select id={`${id}-saved`} value={selected?.id || ""} onChange={event => {
@@ -150,27 +160,27 @@ export function SavedSearches({ mode, configuration, disabled, onLoad }: SavedSe
           onChange={event => { setName(event.target.value); setNameError(""); }} onKeyDown={event => {
             if (event.key === "Enter") { event.preventDefault(); if (!disabled) save(); }
           }} />
-        <button type="button" disabled={disabled || !name.trim()} onClick={save}>Save search</button>
+        <button type="button" className="saved-search-save" aria-label="Save search" title="Save current filters as a new search" disabled={disabled || !name.trim()} onClick={save}><SearchIcon action="save"/><span>Save</span></button>
       </div>
       {nameError && <p id={`${id}-name-error`} className="filter-error" role="alert">{nameError}</p>}
-      {options.length > 0 && <>
-        <div className="saved-search-actions">
-          <button type="button" disabled={!selected} onClick={() => {
+      {selected && <>
+        <div className="saved-search-actions" role="group" aria-label="Saved search actions">
+          <button type="button" aria-label="Load search" title="Reload saved filters" disabled={!selected} onClick={() => {
             if (selected) load(selected);
-          }}>Load search</button>
-          <button type="button" disabled={!selected || selected.builtIn || disabled} title="Replace saved filters with the current view" onClick={() => {
+          }}><SearchIcon action="load"/></button>
+          <button type="button" aria-label="Update search" disabled={!selected || selected.builtIn || disabled} title="Update search with the current filters" onClick={() => {
             if (!selected || selected.builtIn) return;
             const config = currentConfiguration();
             if (config) persist(entries.map(entry => entry.id === selected.id ? { ...entry, configuration: config } : entry), `Updated “${selected.name}”.`);
-          }}>Update search</button>
-          <button type="button" disabled={!selected || selected.builtIn || !name.trim() || name.trim() === selected.name} onClick={() => {
+          }}><SearchIcon action="update"/></button>
+          <button type="button" aria-label="Rename search" title="Rename search using the entered name" disabled={!selected || selected.builtIn || !name.trim() || name.trim() === selected.name} onClick={() => {
             if (!selected || selected.builtIn) return;
             const nextName = validName(selected.id);
             if (nextName && persist(entries.map(entry => entry.id === selected.id ? { ...entry, name: nextName } : entry), `Renamed to “${nextName}”.`)) setName(nextName);
-          }}>Rename search</button>
-          <button type="button" disabled={!selected || selected.builtIn} onClick={() => {
+          }}><SearchIcon action="rename"/></button>
+          <button type="button" className="saved-search-delete" aria-label="Delete search" title="Delete saved search" disabled={!selected || selected.builtIn} onClick={() => {
             if (selected && !selected.builtIn && persist(entries.filter(entry => entry.id !== selected.id), `Deleted “${selected.name}”.`)) { setSelectedId(""); setName(""); setNameError(""); }
-          }}>Delete search</button>
+          }}><SearchIcon action="delete"/></button>
         </div>
       </>}
       {disabled && <p className="filter-hint">Complete the current filters to save or update a search.</p>}
