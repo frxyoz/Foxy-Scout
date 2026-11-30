@@ -34,7 +34,7 @@ describe("column search", () => {
     expect(matchesSearch(row, "absent", 1)).toBe(false);
   });
   it("filters derived values after the buying-club scenario and keeps source rows intact", () => {
-    const input = [{ Name: "One", Age: 20, CA: 120, PA: 150, MarketValue: 1000000, SaleValue: 2000000, SaleValueForeign: 500000, Consis: 17 }];
+    const input = [{ Name: "One", Age: 20, CA: 120, PA: 150, RoleRtg: 0, PotRtg: 0, MarketValue: 1000000, SaleValue: 2000000, SaleValueForeign: 500000, Consis: 17 }];
     const f = { ...defaults, scenario: "Foreign clubs", columnRules: [rule("ValueDifference", "gt", "0"), rule("Consis", "gte", "16")] };
     expect(filterPlayers(input, f, "2031-01-01", 1)).toHaveLength(1);
     expect(filterPlayers(input, { ...f, scenario: "Any club" }, "2031-01-01", 1)).toHaveLength(0);
@@ -44,7 +44,7 @@ describe("column search", () => {
 
 describe("contract expiry range", () => {
   it("matches inclusive expiry dates and excludes unknown and free contracts", () => {
-    const base = { Age: 20, CA: 120, PA: 150 };
+    const base = { Age: 20, CA: 120, PA: 150, RoleRtg: 0, PotRtg: 0 };
     const rows = ["31/05/2027", "01/06/2027", "30/06/2027", "01/07/2027", "Free", null].map(Contract => ({ ...base, Contract }));
     const filters = { ...defaults, contractFrom: "2027-06-01", contractTo: "2027-06-30" };
     expect(filterPlayers(rows, filters, "2026-11-11", 1).map(r => r.Contract)).toEqual(["01/06/2027", "30/06/2027"]);

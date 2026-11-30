@@ -6,7 +6,7 @@ export PATH="$HOME/.cargo/bin:$PATH"
 if [[ ! -d node_modules ]]; then
   npm ci
 fi
-npm run tauri -- build
+npm run tauri -- build --bundles app
 fss_bundle="$fss_root/src-tauri/target/release/bundle/macos/Foxy Scout.app"
 fss_installed="/Applications/Foxy Scout.app"
 codesign --force --deep --sign - "$fss_bundle"
@@ -27,6 +27,7 @@ ditto "$fss_bundle" "$fss_installed"
 for fss_copy in "$fss_root/dist/Foxy Scout.app" "$fss_root/Foxy Scout.app" "$fss_installed"; do
   codesign --verify --deep --strict "$fss_copy"
   cmp "$fss_bundle/Contents/MacOS/foxy-scout" "$fss_copy/Contents/MacOS/foxy-scout"
+  cmp "$fss_bundle/Contents/MacOS/foxy-reader" "$fss_copy/Contents/MacOS/foxy-reader"
 done
 if [[ "$fss_was_running" == true ]]; then
   open "$fss_installed"

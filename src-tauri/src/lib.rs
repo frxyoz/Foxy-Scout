@@ -8,6 +8,7 @@ pub mod names;
 pub mod parser;
 pub mod personality;
 pub mod ratings;
+pub mod save_reader;
 pub mod staff;
 pub mod storage;
 pub mod valuation;

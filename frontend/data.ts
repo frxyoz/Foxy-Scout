@@ -67,6 +67,7 @@ export const staffGroups: Record<string, string[]> = {
     "GK Handling",
     "GK Distribution",
     "Mental",
+    "Possession",
     "Tactical",
     "Technical",
     "Set Pieces",
@@ -323,7 +324,7 @@ export function filterPlayers(
   date: string,
   factor: number,
 ): Row[] {
-  const between = (x: number, r: number[]) => x >= r[0] && x <= r[1];
+  const between = (x: unknown, r: number[]) => typeof x === "number" && Number.isFinite(x) && x >= r[0] && x <= r[1];
   const day = Date.parse(date);
   return scenarioRows(rows, f.scenario)
     .filter((r) => {
@@ -335,8 +336,8 @@ export function filterPlayers(
         !between(r.Age, f.age) ||
         !between(r.CA, f.ca) ||
         !between(r.PA, f.pa) ||
-        !between(r.RoleRtg ?? 0, f.rating) ||
-        !between(r.PotRtg ?? 0, f.potential)
+        !between(r.RoleRtg, f.rating) ||
+        !between(r.PotRtg, f.potential)
       )
         return false;
       const clubQuery = f.club.trim().toLowerCase();

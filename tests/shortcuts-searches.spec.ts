@@ -18,7 +18,7 @@ async function setup(page:Page,data=fixture){
   }};
  });
  await page.goto('/');
- await page.getByRole('button',{name:'Load FM24 save',exact:true}).click();
+ await page.getByRole('button',{name:'Load save',exact:true}).click();
  await expect(page.getByRole('heading',{name:'Player scouting',exact:true})).toBeVisible();
 }
 const rows=(page:Page)=>page.locator('.results tbody tr[aria-label]');
@@ -190,7 +190,7 @@ test('saved searches capture unapplied filters and keep player and staff entries
  await panel.getByLabel('Search name',{exact:true}).fill('Favorites');
  await panel.getByRole('button',{name:'Save search',exact:true}).click();
  await page.reload();
- await page.getByRole('button',{name:'Load FM24 save',exact:true}).click();
+ await page.getByRole('button',{name:'Load save',exact:true}).click();
  await openSaved(page);
  await panel.getByLabel('Saved searches',{exact:true}).selectOption({label:'Favorites'});
  await panel.getByRole('button',{name:'Load search',exact:true}).click();
@@ -280,7 +280,7 @@ test('built-in youth search applies immediately, survives reload, and remains im
  await panel.getByRole('button',{name:'Save search',exact:true}).click();
  await expect(panel.getByRole('button',{name:'Delete search',exact:true})).toBeEnabled();
  await page.screenshot({path:'test-results/youth-search.png',fullPage:true});
- await page.reload();await page.getByRole('button',{name:'Load FM24 save',exact:true}).click();
+ await page.reload();await page.getByRole('button',{name:'Load save',exact:true}).click();
  await saved(page).getByLabel('Saved searches',{exact:true}).selectOption('builtin-youth-before-pro');
  await expect(rows(page)).toHaveCount(2);
  await page.getByRole('button',{name:'Staff',exact:true}).click();

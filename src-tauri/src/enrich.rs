@@ -69,7 +69,7 @@ pub fn enrich_players(players: &mut [Value], game_date: &str) {
         } else {
             n(p, "wage") * 65
         };
-        let mut row = json!({"Name":p["name"],"UID":n(p,"uid"),"Nation":p["nation"].as_str().unwrap_or(""),"Club":p["club"].as_str().filter(|s|!s.is_empty()).unwrap_or("-"),"Age":p["age"],"CA":p["ca"],"PA":p["pa"],"Diff":n(p,"pa")-n(p,"ca"),"Rep":n(p,"reputation"),"BestPos":pos_str,"Height":n(p,"height"),"Weight":if n(p,"weight")==0{Value::Null}else{p["weight"].clone()},"Foot":p["foot"].as_str().unwrap_or(""),"LeftFoot":foot(n(&a,"LF")),"RightFoot":foot(n(&a,"RF")),"DoB":dob,"Contract":contract,"Wage":if wage==0{Value::Null}else{json!(wage)},"Gender":p["gender"].as_str().unwrap_or("M")});
+        let mut row = json!({"Name":p["name"],"UID":n(p,"uid"),"Nation":p["nation"].as_str().unwrap_or(""),"Club":p["club"].as_str().filter(|s|!s.is_empty()).unwrap_or("-"),"Age":p["age"],"CA":p["ca"],"PA":p["pa"],"Diff":n(p,"pa")-n(p,"ca"),"Rep":n(p,"reputation"),"BestPos":pos_str,"Height":n(p,"height"),"Weight":if n(p,"weight")==0{Value::Null}else{p["weight"].clone()},"Foot":p["foot"].as_str().unwrap_or(""),"LeftFoot":foot(n(&a,"LF")),"RightFoot":foot(n(&a,"RF")),"DoB":dob,"Contract":contract,"Wage":if wage==0{Value::Null}else{json!(wage)},"Gender":p["gender"]});
         row["ContractType"] = p["contract_terms"].clone();
         row["ProfessionalContractSigned"] = p["professional_contract_signed"].clone();
         let report = ratings::player_role_report(&a, &pos, n(p, "ca"), n(p, "pa"), n(p, "age"));
@@ -84,6 +84,11 @@ pub fn enrich_players(players: &mut [Value], game_date: &str) {
             (report["best_pot_role"][1].as_f64().unwrap_or(0.0) * 5.0).round_ties_even() as i64
         );
         row["RoleReport"] = report;
+        if p["pa"].is_null() {
+            for key in ["Diff", "PotRole", "PotRtg"] {
+                row[key] = Value::Null;
+            }
+        }
         let (lo, mid, hi) = valuation::estimate_value(p, &econ);
         row["MarketValue"] = if mid > 0 || p["contract_type"] == "None" {
             json!(mid)
@@ -122,15 +127,18 @@ pub fn enrich_players(players: &mut [Value], game_date: &str) {
             .unwrap_or_default());
         row["ClauseScenario"] = json!("Any club");
         for k in ATTRS {
-            row[*k] = json!(n(&a, k));
+            row[*k] = a.get(*k).cloned().unwrap_or(Value::Null);
         }
         for k in [
             "Adapt", "Ambi", "Loyal", "Press", "Prof", "Sport", "Contr", "Tempr",
         ] {
-            row[k] = json!(n(&pers, k));
+            row[k] = pers.get(k).cloned().unwrap_or(Value::Null);
         }
         let mut personality = pers.clone();
-        let label = if pers.as_object().is_some_and(|o| !o.is_empty()) {
+        let label = if pers
+            .as_object()
+            .is_some_and(|o| o.values().any(Value::is_number))
+        {
             personality["Ldr"] = json!(n(&a, "Lea"));
             personality::personality_label(n(&a, "Det"), &personality)
         } else {
@@ -161,15 +169,22 @@ mod parity_tests {
     #[test]
     fn listing_badges_preserve_independent_flags_and_unknown_status() {
         let mut players: Vec<Value> = [None, Some(0), Some(1), Some(2), Some(3), Some(65)]
-            .into_iter().map(|flags| json!({
-                "attributes": {}, "positions": {}, "personality": {},
-                "ca": 100, "pa": 120, "age": 21, "contract_listing_flags": flags,
-            })).collect();
+            .into_iter()
+            .map(|flags| {
+                json!({
+                    "attributes": {}, "positions": {}, "personality": {},
+                    "ca": 100, "pa": 120, "age": 21, "contract_listing_flags": flags,
+                })
+            })
+            .collect();
         enrich_players(&mut players, "2031-08-17");
         for (player, (transfer, loan)) in players.iter().zip([
-            (None, None), (Some(false), Some(false)),
-            (Some(true), Some(false)), (Some(false), Some(true)),
-            (Some(true), Some(true)), (Some(true), Some(false)),
+            (None, None),
+            (Some(false), Some(false)),
+            (Some(true), Some(false)),
+            (Some(false), Some(true)),
+            (Some(true), Some(true)),
+            (Some(true), Some(false)),
         ]) {
             assert_eq!(player["TransferListed"], json!(transfer));
             assert_eq!(player["LoanListed"], json!(loan));

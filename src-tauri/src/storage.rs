@@ -10,7 +10,7 @@ use std::{
     time::{Instant, UNIX_EPOCH},
 };
 
-const SCHEMA: &str = "foxy-rust-fm24-v5";
+const SCHEMA: &str = "foxy-multi-edition-v6";
 #[derive(Serialize, Deserialize, Debug)]
 pub struct Snapshot {
     pub players: Vec<Value>,
@@ -18,6 +18,8 @@ pub struct Snapshot {
     pub game_year: i32,
     pub game_date: String,
     pub fm_version: i32,
+    #[serde(default)]
+    pub reader_warnings: Vec<String>,
     pub cache_hit: bool,
     pub elapsed_ms: u128,
 }
@@ -45,7 +47,7 @@ pub fn fingerprint(path: &Path) -> Result<String, String> {
         .map_err(|e| format!("Cannot open save: {e}"))?;
     let meta = path.metadata().map_err(|e| e.to_string())?;
     if !meta.is_file() {
-        return Err("Select an FM24 .fm save file.".into());
+        return Err("Select a Football Manager .fm save file.".into());
     }
     let modified = meta
         .modified()
@@ -92,7 +94,7 @@ where
         .extension()
         .is_some_and(|s| s.eq_ignore_ascii_case("fm"))
     {
-        return Err("Select a Football Manager 2024 .fm save file.".into());
+        return Err("Select a Football Manager .fm save file.".into());
     }
     let key = fingerprint(path)?;
     let location = root.join(format!("{key}.json.gz"));
@@ -107,7 +109,7 @@ where
             if let Some(mut cached) = decoded {
                 if cached.schema == SCHEMA
                     && cached.key == key
-                    && cached.snapshot.fm_version == 24
+                    && [24, 26, 27].contains(&cached.snapshot.fm_version)
                     && fingerprint(path)? == key
                 {
                     cached.snapshot.cache_hit = true;
@@ -118,8 +120,8 @@ where
         }
     }
     let mut parsed = parser(path)?;
-    if parsed.fm_version != 24 {
-        return Err("This app supports Football Manager 2024 saves only.".into());
+    if ![24, 26, 27].contains(&parsed.fm_version) {
+        return Err("Select an FM24, FM26 or FM27 save.".into());
     }
     crate::enrich::enrich_players(&mut parsed.players, &parsed.game_date);
     // The webview needs table fields only. Decode detailed role reports on demand,
@@ -133,7 +135,8 @@ where
     }
     if fingerprint(path)? != key {
         return Err(
-            "The save changed while loading. Finish saving in FM24 and load it again.".into(),
+            "The save changed while loading. Finish saving in Football Manager and load it again."
+                .into(),
         );
     }
     let result = Snapshot {
@@ -142,6 +145,7 @@ where
         game_year: parsed.game_year,
         game_date: parsed.game_date,
         fm_version: parsed.fm_version,
+        reader_warnings: parsed.reader_warnings,
         cache_hit: false,
         elapsed_ms: start.elapsed().as_millis(),
     };
@@ -177,14 +181,55 @@ pub fn list_saves(directory: &Path) -> Vec<PathBuf> {
 }
 
 pub fn default_save_folders() -> Vec<PathBuf> {
-    let home = dirs::home_dir().unwrap_or_default();
-    let mut folders = vec![
-        home.join("Library/Application Support/Sports Interactive/Football Manager 2024/games")
-    ];
-    if let Some(docs) = dirs::document_dir() {
-        folders.push(docs.join("Sports Interactive/Football Manager 2024/games"));
+    save_folders_for(
+        &dirs::home_dir().unwrap_or_default(),
+        dirs::document_dir().as_deref(),
+        dirs::data_local_dir().as_deref(),
+    )
+}
+
+fn save_folders_for(home: &Path, documents: Option<&Path>, data: Option<&Path>) -> Vec<PathBuf> {
+    let mut folders = Vec::new();
+    for edition in [
+        "Football Manager 2024",
+        "Football Manager 26",
+        "Football Manager 27",
+    ] {
+        let relative = Path::new("Sports Interactive").join(edition).join("games");
+        folders.push(home.join("Library/Application Support").join(&relative));
+        if let Some(docs) = documents {
+            folders.push(docs.join(&relative));
+        }
+        if let Some(data) = data {
+            folders.push(data.join(&relative));
+        }
+        folders.push(home.join(".local/share").join(&relative));
+        // Linux installations can also use Steam's Proton Windows Documents tree.
+        for steam in [
+            home.join(".local/share/Steam"),
+            home.join(".steam/steam"),
+            home.join(".var/app/com.valvesoftware.Steam/.local/share/Steam"),
+        ] {
+            let compat = steam.join("steamapps/compatdata");
+            if let Ok(entries) = fs::read_dir(compat) {
+                for entry in entries.filter_map(Result::ok) {
+                    folders.push(
+                        entry
+                            .path()
+                            .join("pfx/drive_c/users/steamuser/Documents")
+                            .join(&relative),
+                    );
+                }
+            }
+        }
     }
-    folders.push(home.join(".local/share/Sports Interactive/Football Manager 2024/games"));
+    let capitalized: Vec<_> = folders
+        .iter()
+        .filter_map(|p| p.parent().map(|d| d.join("Games")))
+        .collect();
+    folders.extend(capitalized);
+    let mut seen = std::collections::HashSet::new();
+    folders.retain(|path| seen.insert(path.clone()));
     folders
 }
 
@@ -198,7 +243,45 @@ mod tests {
             game_year: 2031,
             game_date: "2031-08-17".into(),
             fm_version: 24,
+            reader_warnings: vec![],
         })
+    }
+    #[test]
+    fn all_editions_cache_and_reopen_without_losing_reader_notes() {
+        let dir = tempfile::tempdir().unwrap();
+        for version in [24, 26, 27] {
+            let path = dir.path().join(format!("save-{version}.fm"));
+            fs::write(&path, b"save").unwrap();
+            let cache = dir.path().join("cache");
+            let first = load_save_at(&path, false, &cache, |p| {
+                let mut parsed = fixture(p)?;
+                parsed.fm_version = version;
+                parsed.reader_warnings = vec!["Partial build coverage".into()];
+                Ok(parsed)
+            }).unwrap();
+            assert!(!first.cache_hit);
+            let cached = load_save_at(&path, false, &cache, |_| panic!("must use cache")).unwrap();
+            assert!(cached.cache_hit);
+            assert_eq!(cached.fm_version, version);
+            assert_eq!(cached.reader_warnings, first.reader_warnings);
+        }
+    }
+    #[test]
+    fn default_folders_cover_editions_and_both_directory_cases() {
+        let home = Path::new("/fictional/home");
+        let docs = home.join("Documents");
+        let data = home.join(".local/share");
+        let folders = save_folders_for(home, Some(&docs), Some(&data));
+        for edition in ["Football Manager 2024", "Football Manager 26", "Football Manager 27"] {
+            for name in ["games", "Games"] {
+                let relative = Path::new("Sports Interactive").join(edition).join(name);
+                assert!(folders.contains(&docs.join(&relative)));
+                assert!(folders.contains(&data.join(&relative)));
+                assert!(folders.contains(&home.join("Library/Application Support").join(relative)));
+            }
+        }
+        let unique: std::collections::HashSet<_> = folders.iter().collect();
+        assert_eq!(folders.len(), unique.len());
     }
     #[test]
     fn snapshots_survive_sessions_and_corrupt_caches_rebuild() {
@@ -248,7 +331,8 @@ mod tests {
                 "contract_listing_flags": 3,
             }));
             Ok(result)
-        }).unwrap();
+        })
+        .unwrap();
         assert_eq!(snapshot.players[0]["TransferListed"], true);
         assert_eq!(snapshot.players[0]["LoanListed"], true);
         assert!(snapshot.players[0].get("contract_listing_flags").is_none());
@@ -266,11 +350,19 @@ mod tests {
         let mut old_snapshot = load_save_at(&path, false, &cache, fixture).unwrap();
         old_snapshot.players = vec![serde_json::json!({"Nation": "(203)"})];
         let old = Envelope {
-            schema: "foxy-rust-fm24-v2".into(), key: key.clone(), snapshot: old_snapshot,
+            schema: "foxy-rust-fm24-v2".into(),
+            key: key.clone(),
+            snapshot: old_snapshot,
         };
         let mut encoder = GzEncoder::new(Vec::new(), Compression::fast());
-        encoder.write_all(&serde_json::to_vec(&old).unwrap()).unwrap();
-        atomic_write(&cache.join(format!("{key}.json.gz")), &encoder.finish().unwrap()).unwrap();
+        encoder
+            .write_all(&serde_json::to_vec(&old).unwrap())
+            .unwrap();
+        atomic_write(
+            &cache.join(format!("{key}.json.gz")),
+            &encoder.finish().unwrap(),
+        )
+        .unwrap();
         let rebuilt = load_save_at(&path, false, &cache, fixture).unwrap();
         assert!(!rebuilt.cache_hit);
         assert!(rebuilt.players.is_empty());
@@ -291,11 +383,11 @@ mod tests {
         assert!(!cache.exists());
         let err = load_save_at(&path, false, &cache, |p| {
             let mut f = fixture(p)?;
-            f.fm_version = 26;
+            f.fm_version = 25;
             Ok(f)
         })
         .unwrap_err();
-        assert!(err.contains("2024"));
+        assert!(err.contains("FM24"));
         assert!(!cache.exists());
     }
     #[test]

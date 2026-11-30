@@ -1,8 +1,7 @@
 <h1 align="center">Foxy Scout</h1>
-<p align="center">A fast, local scouting companion for Football Manager 2024.</p>
 <p align="center"><img src="assets/icon.png" alt="Foxy Scout icon" width="256"></p>
 
-Foxy Scout reads an FM24 save on your computer and turns it into a searchable player and staff scouting workspace. The desktop app is built with Rust, Tauri, React and TypeScript.
+Foxy Scout reads FM24, FM26 and FM27 saves on macOS, Windows and Linux. It detects the edition from the save metadata and provides searchable player and staff tables. The desktop app is built with Rust, Tauri, React and TypeScript.
 
 ## Screenshots
 
@@ -31,7 +30,7 @@ In either workspace, enable **Compare**, select two to six rows and choose **Com
 
 ## Currency
 
-FM24 money values are decoded into a normalized USD amount. Settings can display and export euros using an editable exchange rate. The current parser does not extract a native euro denomination from a save; it uses the normalized values produced by the existing FM24 data model.
+Money values are decoded into a normalized USD amount using the edition-specific conversion model. Settings can display and export euros using an editable exchange rate. The current parser does not extract a native euro denomination from a save; it uses the normalized values produced by the save data model.
 
 ## Run from source
 
@@ -43,11 +42,42 @@ npm ci
 npm run tauri -- dev
 ```
 
-Build the macOS desktop app:
+Building a desktop app also requires Python 3.12+ to package the FM26/27 reader. Create a build environment once (on Windows, use `.venv-reader\Scripts\python`):
+
+```sh
+python3 -m venv .venv-reader
+.venv-reader/bin/python -m pip install -r reader/requirements.txt
+```
+
+`npm run tauri -- dev` and `npm run tauri -- build` prepare the native reader automatically. Set `FSS_PYTHON` to choose another Python executable. Installed releases include the interpreter and reader, so users do not need Python.
+
+On macOS, build and install the desktop app with:
 
 ```sh
 ./scripts/build_app.sh
 ```
+
+On Windows, `npm run tauri -- build --bundles nsis` creates a setup EXE. On Linux, `npm run tauri -- build --bundles deb,appimage` creates a DEB and AppImage. Install the Tauri prerequisites for your system first. The release workflow builds natively for Windows x64, Linux x64, Apple Silicon and Intel Macs, tests the reader, and publishes all assets only after every build succeeds.
+
+## Supported saves
+
+The edition is read from `save_game_summary`, not the filename or original database version. FM24 uses the Rust decoder; FM26/27 use the bundled MIT-licensed [fmsave 0.15.0](https://github.com/rhiever/fmsave) reader. Unknown builds follow its schema checks and produce reader notes or an error instead of falling back to FM24 offsets. The app never writes a save.
+
+Available fields depend on the edition. FM26/27 listing flags, absence of future professional contracts, weight and some staff fields remain unknown. Nationalities use save-local to database-ID joins and appear as `Nation #<database ID>` where country names are unavailable. FM26/27 money retains the existing version-specific USD normalization model. See [release notes](RELEASE_NOTES.md) for validation coverage.
+
+Save discovery covers all three editions in macOS Application Support, the system Documents folder (including redirected Windows Documents), Linux data folders, and default Steam/Proton prefixes. You can also select any save or custom directory.
+
+## Validation
+
+```sh
+python -m pytest reader -q
+node scripts/build_desktop.mjs
+cargo test --manifest-path src-tauri/Cargo.toml --no-default-features --lib
+npm test
+npm run test:e2e
+```
+
+The checked-in FM26/27 saves contain fictional data; see [fixture provenance](tests/fixtures/README.md). Private career saves are never committed or uploaded.
 
 ## License
 

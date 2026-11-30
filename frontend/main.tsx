@@ -46,6 +46,7 @@ type Snapshot = {
   game_date: string;
   game_year: number;
   fm_version: number;
+  reader_warnings?: string[];
   cache_hit: boolean;
   elapsed_ms: number;
 };
@@ -1159,8 +1160,10 @@ function App() {
       staff
         .filter(
           (r) =>
+            typeof r.Age === "number" && Number.isFinite(r.Age) &&
             r.Age >= sfApplied.age[0] &&
             r.Age <= sfApplied.age[1] &&
+            typeof r[sfApplied.attr] === "number" && Number.isFinite(r[sfApplied.attr]) &&
             r[sfApplied.attr] >= sfApplied.min &&
             (!sfApplied.nations.length ||
               sfApplied.nations.includes(r.Nation)) &&
@@ -1331,7 +1334,7 @@ function App() {
   async function load() {
     setBusy(true);
     setError("");
-    setNotice("Reading FM24 save and computing ratings…");
+    setNotice("Reading save and computing ratings…");
     try {
       const result = await invoke<Snapshot>("load_save", { path, force });
       setSnapshot(result);
@@ -1402,7 +1405,7 @@ function App() {
                   </option>
                   {recent.map((p) => (
                     <option key={p} value={p}>
-                      {p.split("/").at(-1)}
+                      {p.split(/[\\/]/).at(-1)}
                     </option>
                   ))}
                 </Select>
@@ -1424,7 +1427,7 @@ function App() {
                 <input
                   value={folder}
                   onChange={(e) => setFolder(e.target.value)}
-                  placeholder="~/…/Football Manager 2024/games"
+                  placeholder="Save folder path"
                 />
               </Field>
               <button
@@ -1457,7 +1460,7 @@ function App() {
               disabled={busy || !path.trim()}
               onClick={load}
             >
-              {busy ? "Loading…" : "Load FM24 save"}
+              {busy ? "Loading…" : "Load save"}
             </button>
           </div>
         </details>
@@ -1766,6 +1769,7 @@ function App() {
             {notice}
           </p>
         )}
+        {!!snapshot?.reader_warnings?.length && <details className="reader-warnings"><summary>Save reader notes ({snapshot.reader_warnings.length})</summary><ul>{snapshot.reader_warnings.map((note, i) => <li key={i}>{note}</li>)}</ul></details>}
         {view === "about" ? (
           <section className="about">
             <button onClick={() => setView("list")}>
@@ -1773,12 +1777,9 @@ function App() {
             </button>
             <div className="about-hero">
               <img src={logo} alt=""/>
-              <div><p className="eyebrow">YOUR LOCAL SCOUTING DESK</p><h1>About Foxy Scout</h1>
-                <p>Find the right player. See the full picture.</p>
-                <div className="about-tags"><span>Version 2.0</span><span>Football Manager 2024</span><span>Read-only saves</span></div>
-              </div>
+              <div><h1>About Foxy Scout</h1></div>
             </div>
-            <p className="about-intro">Explore players and staff, compare attributes, and build a shortlist from your own FM24 save. Your save stays on your computer and is never modified.</p>
+            <p className="about-intro">Foxy Scout reads FM24, FM26 and FM27 saves. Your save stays on your computer and is never modified.</p>
             {snapshot && (
               <Details
                 items={[
@@ -1806,41 +1807,41 @@ function App() {
               />
             )}
             <div className="about-grid"><section className="about-card">
-            <h3>What comes from your save</h3>
+            <h3>Save data</h3>
             <p>
-              CA, PA, attributes and position familiarity are extracted from the
-              save. Player scouting uses confirmed ages 15–40. Staff has
-              separate coaching, scouting, mental and medical sheets. Staff
-              employers, job titles and contracts are not decoded.
+              CA, PA, attributes and position familiarity come from the save.
+              Players must have a confirmed age of 15–40. Staff attributes are
+              grouped into coaching, scouting, mental and medical sheets.
+              Available staff fields depend on the save edition. FM24 staff
+              employers and contracts are not available. FM26/27 nationalities
+              use database IDs where names are unavailable.
             </p>
-            <p className="muted">Transfer and loan badges come from contract flags. Their FM24 labels are awaiting independent in-game confirmation.</p>
-            </section><section className="about-card"><h3>Understand the estimates</h3><p>
-              Market Value estimates financial worth from ability, age,
-              contracts and the save’s wage economy. Sale Value estimates an
-              asking price from contract leverage and youth headroom. Applicable
-              verified release clauses cap Sale Value. Unresolved clause
-              conditions do not cap estimates. Values and role projections are
-              estimates, not guaranteed offers or Football Manager’s own
-              calculated values.
+            <p className="muted">Transfer and loan badges use contract flags whose meanings still need in-game confirmation.</p>
+            </section><section className="about-card"><h3>Value estimates</h3><p>
+              Market Value uses ability, age, contracts and wages in the save.
+              Sale Value estimates an asking price using contract terms and
+              potential for young players. Verified release clauses cap Sale
+              Value when their conditions apply. Clauses with unresolved
+              conditions do not cap it. Values and role projections are
+              estimates, not offers or Football Manager’s own calculations.
             </p>
-            </section><section className="about-card"><h3>Build a better search</h3>
+            </section><section className="about-card"><h3>Search and compare</h3>
             <ol>
-              <li>Choose an FM24 .fm save and load it.</li>
+              <li>Load a .fm save. The edition is detected automatically.</li>
               <li>
-                Search across columns, or add column conditions for specific attributes, prices, dates, or listing statuses. Every condition must match.
+                Search columns or add filters for attributes, prices, dates or listing status. All filters must match.
               </li>
               <li>
-                Turn on Compare, select 2–6 players, and open the comparison.
+                Turn on Compare, select 2–6 players, then open the comparison.
               </li>
             </ol>
-            </section><section className="about-card"><h3>Made for your desktop</h3>
+            </section><section className="about-card"><h3>Cache and settings</h3>
             <p>
-              Parsed data and ratings are cached locally. Changed saves rebuild
-              on the next load. Select Rebuild cached save to parse again.
-              Currency settings convert the display and exports; stored amounts
-              remain USD.
+              Parsed data and ratings are cached on your computer. Changed
+              saves are parsed again on the next load. Use Rebuild cached save
+              to force a fresh parse.
             </p>
-            <p>Open Settings at the top right to change currency or theme. More app actions contains Quit.</p>
+            <p>Settings controls currency and theme. Currency applies to the display and exports; stored amounts remain in USD.</p>
             </section></div>
             <p className="muted">
               Unofficial fan-made tool, not affiliated with Sports Interactive
@@ -1852,7 +1853,7 @@ function App() {
           <div className="welcome">
             <img src={logo} alt="Foxy Scout fox" />
             <h1>Your next signing starts here.</h1>
-            <p>Choose a Football Manager 2024 save to start scouting.</p>
+            <p>Choose a .fm save. FM24, FM26 and FM27 are detected automatically.</p>
             <button onClick={choose}>Choose .fm file…</button>
           </div>
         ) : view === "profile" && profile ? (
@@ -1885,14 +1886,14 @@ function App() {
             <div className="page-heading">
               <h1>{mode === "Staff" ? "Staff" : "Player"} scouting</h1>
               <span className="badge">
-                FM24 ·{" "}
+                FM{snapshot.fm_version} ·{" "}
                 {new Date(snapshot.game_date + "T12:00:00").toLocaleDateString(
                   "en-GB",
                   { day: "2-digit", month: "short", year: "numeric" },
                 )}
               </span>
             </div>
-            <p className="muted file-name">{loadedPath.split("/").at(-1)}</p>
+            <p className="muted file-name">{loadedPath.split(/[\\/]/).at(-1)}</p>
             {mode === "Players" && <NotebookPanel model={notebook} path={loadedPath} players={players} activeList={activeList} onListChange={setActiveList} tag={playerTag} onTagChange={setPlayerTag} matching={taggedPlayers} />}
             <ActiveFilters mode={mode} players={filters} staff={sfApplied} currency={currency}
               onPlayerChange={change => { setFilters(change); setDraft(change); }} onStaffChange={change => { setSfApplied(change); setSf(change); }}

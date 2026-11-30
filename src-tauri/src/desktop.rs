@@ -8,7 +8,10 @@ use std::{
 };
 
 fn expand_path(value: &str) -> PathBuf {
-    if let Some(rest) = value.strip_prefix("~/") {
+    if let Some(rest) = value
+        .strip_prefix("~/")
+        .or_else(|| value.strip_prefix("~\\"))
+    {
         return dirs::home_dir().unwrap_or_default().join(rest);
     }
     PathBuf::from(value)
@@ -48,7 +51,7 @@ async fn load_save(
 #[tauri::command]
 async fn choose_save() -> Option<String> {
     rfd::AsyncFileDialog::new()
-        .add_filter("FM24 save", &["fm"])
+        .add_filter("Football Manager save", &["fm"])
         .pick_file()
         .await
         .map(|f| f.path().to_string_lossy().into_owned())

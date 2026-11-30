@@ -30,7 +30,6 @@ export function AppHeader({ settings, onAbout, onQuit }: { settings: ReactNode; 
     return () => { document.removeEventListener("pointerdown", outside); document.removeEventListener("keydown", escape); };
   }, [panel]);
   return <header className="app-header">
-    <span className="header-context">Football Manager 2024 <span className="header-local">Local scouting</span></span>
     <div className="header-actions" ref={root}>
       <button ref={settingsButton} className={"header-button" + (panel === "settings" ? " active" : "")} aria-expanded={panel === "settings"} aria-controls="settings-panel" onClick={() => setPanel(panel === "settings" ? null : "settings")}><Icon name="settings"/>Settings</button>
       <button className="header-button icon-button" title="About Foxy Scout" aria-label="About Foxy Scout" onClick={() => { setPanel(null); onAbout(); }}><Icon name="about"/></button>

@@ -28,6 +28,8 @@ pub struct ParseResult {
     pub game_year: i32,
     pub game_date: String,
     pub fm_version: i32,
+    #[serde(default)]
+    pub reader_warnings: Vec<String>,
 }
 pub fn u16_at(d: &[u8], p: usize) -> Option<u16> {
     Some(u16::from_le_bytes(
@@ -59,7 +61,7 @@ fn decode(d: &[u8]) -> Result<Vec<u8>, String> {
     }
     Ok(out)
 }
-pub fn decompress_save(path: &Path) -> Result<(Vec<u8>, i32, NaiveDate, i32), String> {
+fn decompress_fm24_save(path: &Path) -> Result<(Vec<u8>, i32, NaiveDate, i32), String> {
     let size = std::fs::metadata(path).map_err(|e| e.to_string())?.len();
     if size > 2 * 1024 * 1024 * 1024 {
         return Err("Compressed save exceeds 2 GiB safety limit".into());
@@ -70,48 +72,15 @@ pub fn decompress_save(path: &Path) -> Result<(Vec<u8>, i32, NaiveDate, i32), St
         return Err("No zstd frames found. Invalid FM save?".into());
     }
     let frame = |i: usize| decode(&raw[fs[i]..fs.get(i + 1).copied().unwrap_or(raw.len())]);
-    let mut detected_version = None;
-    if let Ok(header) = frame(0) {
-        let re = regex::bytes::Regex::new(r"(\d\d)\.\d+\.\d+\+").unwrap();
-        if let Some(c) = re.captures(&header[..header.len().min(200)]) {
-            let v = std::str::from_utf8(&c[1])
-                .ok()
-                .and_then(|s| s.parse::<i32>().ok());
-            detected_version = v.filter(|v| [24, 26, 27].contains(v));
-        }
-    }
     let mut data = Vec::new();
     if fs.len() > 3 {
         if let Ok(d) = frame(3) {
-            if detected_version.is_none() {
-                let tag = d.get(26..30).unwrap_or_default();
-                if tag.len() == 4 && tag.iter().all(u8::is_ascii_digit) {
-                    detected_version = std::str::from_utf8(&tag[..2])
-                        .ok()
-                        .and_then(|s| s.parse::<i32>().ok())
-                        .filter(|v| [24, 26, 27].contains(v));
-                }
-                if detected_version.is_none() {
-                    let header = &d[..d.len().min(100)];
-                    if memchr::memmem::find(header, b"2600").is_some() {
-                        detected_version = Some(26)
-                    } else if memchr::memmem::find(header, b"2400").is_some() {
-                        detected_version = Some(24)
-                    }
-                }
-            }
             if find_all(&d, TAIL).len() > 1000 {
                 data = d;
             }
         }
     }
-    let version = detected_version.unwrap_or(24);
-    if version != 24 {
-        return Err(
-            "This edition supports Football Manager 2024 saves only. Select an FM24 .fm file."
-                .into(),
-        );
-    }
+    let version = 24;
     if data.is_empty() {
         for i in 0..fs.len() {
             if let Ok(d) = frame(i) {
@@ -859,7 +828,11 @@ pub fn resolve_player_names(
     }
 }
 pub fn parse_save_file(path: &Path) -> Result<ParseResult, String> {
-    let (data, year, date, version) = decompress_save(path)?;
+    let version = crate::save_reader::detect_version(path)?;
+    if version != 24 {
+        return crate::save_reader::parse_modern_save(path, version);
+    }
+    let (data, year, date, version) = decompress_fm24_save(path)?;
     let (first, sur, common) = build_name_tables_ex(&data);
     let boundaries = find_object_boundaries(&data);
     let mut players = extract_attribute_records(&data, &boundaries);
@@ -894,6 +867,7 @@ pub fn parse_save_file(path: &Path) -> Result<ParseResult, String> {
         game_year: year,
         game_date: date.to_string(),
         fm_version: version,
+        reader_warnings: vec![],
     })
 }
 #[cfg(test)]
@@ -950,7 +924,7 @@ mod malformed_tests {
         let dir = tempfile::tempdir().unwrap();
         let p = dir.path().join("bad.fm");
         std::fs::write(&p, b"invalid").unwrap();
-        assert!(decompress_save(&p).is_err());
+        assert!(decompress_fm24_save(&p).is_err());
     }
 }
 
@@ -958,22 +932,22 @@ mod malformed_tests {
 mod compressed_input_tests {
     use super::*;
     #[test]
-    fn rejects_unsupported_version_and_broken_zstd_without_panicking() {
+    fn rejects_incomplete_save_and_broken_zstd_without_panicking() {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("input.fm");
         let frame = zstd::stream::encode_all(&b"Football Manager 26.2.0+0"[..], 1).unwrap();
         std::fs::write(&path, frame).unwrap();
-        assert!(decompress_save(&path).unwrap_err().contains("2024"));
+        assert!(decompress_fm24_save(&path).is_err());
         for payload in [
             &b"\x28\xb5\x2f\xfd"[..],
             &b"\x28\xb5\x2f\xfd\x00\xff\xff"[..],
         ] {
             std::fs::write(&path, payload).unwrap();
-            assert!(decompress_save(&path).is_err());
+            assert!(decompress_fm24_save(&path).is_err());
         }
     }
     #[test]
-    fn masks_header_day_and_detects_version_from_frame_three_tag() {
+    fn masks_fm24_header_day_flags() {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("input.fm");
         let mut payload = vec![0; 64];
@@ -987,15 +961,10 @@ mod compressed_input_tests {
         let mut raw = empty.repeat(3);
         raw.extend(zstd::stream::encode_all(&payload[..], 1).unwrap());
         std::fs::write(&path, raw).unwrap();
-        let (_, year, date, version) = decompress_save(&path).unwrap();
+        let (_, year, date, version) = decompress_fm24_save(&path).unwrap();
         assert_eq!(year, 2031);
         assert_eq!(version, 24);
         assert_eq!(date.to_string(), "2031-08-17");
-        payload[26..30].copy_from_slice(b"2600");
-        let mut raw = empty.repeat(3);
-        raw.extend(zstd::stream::encode_all(&payload[..], 1).unwrap());
-        std::fs::write(&path, raw).unwrap();
-        assert!(decompress_save(&path).unwrap_err().contains("2024"));
     }
 }
 
@@ -1016,10 +985,18 @@ mod nationality_tests {
     fn unresolved_nationalities_stay_blank_through_name_resolution_and_enrichment() {
         for id in [203, 204, 205] {
             let mut row = json!({"attributes": {}, "positions": {}});
-            apply_name(&mut row, &NameEntry {
-                offset: 0, name: "Example Person".into(), year: 2000,
-                day: 1, nation: id, pers: vec![],
-            }, 2026);
+            apply_name(
+                &mut row,
+                &NameEntry {
+                    offset: 0,
+                    name: "Example Person".into(),
+                    year: 2000,
+                    day: 1,
+                    nation: id,
+                    pers: vec![],
+                },
+                2026,
+            );
             // Staff use the resolved name record directly.
             assert_eq!(row["nation"], "");
             let mut players = vec![row];

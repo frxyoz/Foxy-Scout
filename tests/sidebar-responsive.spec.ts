@@ -13,7 +13,7 @@ async function setup(page:Page){
   }};
  });
  await page.goto('/');
- await page.getByRole('button',{name:'Load FM24 save',exact:true}).click();
+ await page.getByRole('button',{name:'Load save',exact:true}).click();
  await expect(page.getByRole('heading',{name:'Player scouting',exact:true})).toBeVisible();
 }
 async function expectContained(page:Page){

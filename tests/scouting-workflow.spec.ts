@@ -16,7 +16,7 @@ async function setup(page:Page){
  });
  await page.goto('/');await load(page);
 }
-async function load(page:Page){await page.getByRole('button',{name:'Load FM24 save',exact:true}).click();await expect(page.getByRole('heading',{name:'Player scouting',exact:true})).toBeVisible();await expect(page.locator('aside button').filter({hasText:/^Load FM24 save$/})).toBeEnabled();}
+async function load(page:Page){await page.getByRole('button',{name:'Load save',exact:true}).click();await expect(page.getByRole('heading',{name:'Player scouting',exact:true})).toBeVisible();await expect(page.locator('aside button').filter({hasText:/^Load save$/})).toBeEnabled();}
 async function panel(page:Page){const panel=page.locator('.notebook-panel');if(await panel.getAttribute('open')===null)await panel.locator('summary').first().click();return panel;}
 async function manage(page:Page){const settings=page.locator('.notebook-settings');if(await settings.getAttribute('open')===null)await settings.locator('summary').click();}
 async function createBook(page:Page,name='My career'){await panel(page);await manage(page);await page.getByLabel('New notebook name',{exact:true}).fill(name);await page.getByRole('button',{name:'Create notebook',exact:true}).click();}

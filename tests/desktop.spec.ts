@@ -19,7 +19,7 @@ async function setup(page:Page,data=fixture,fixtureUrl='/__scout_fixture'){
   }};
  },fixtureUrl);
  await page.goto('/');
- await page.getByRole('button',{name:'Load FM24 save',exact:true}).click();
+ await page.getByRole('button',{name:'Load save',exact:true}).click();
  await expect(page.getByRole('heading',{name:'Player scouting',exact:true})).toBeVisible();
 }
 
@@ -210,9 +210,9 @@ test('load failures show an actionable error and release the load button',async(
  await setup(page);
  await page.evaluate(()=>{(window as any).__TAURI_INTERNALS__.invoke=async()=>{throw new Error('The save changed while loading. Finish saving in FM24 and load it again.');};});
  await page.locator('aside details').first().locator('summary').first().click();
- await page.getByRole('button',{name:'Load FM24 save',exact:true}).click();
+ await page.getByRole('button',{name:'Load save',exact:true}).click();
  await expect(page.getByRole('alert')).toContainText('Finish saving in FM24');
- await expect(page.getByRole('button',{name:'Load FM24 save',exact:true})).toBeEnabled();
+ await expect(page.getByRole('button',{name:'Load save',exact:true})).toBeEnabled();
 });
 
 test('CSV export supports sorted row ranges, table columns and validation',async({page})=>{
@@ -443,7 +443,7 @@ test('top-right settings, About and app actions work without losing the current 
  await expect(page.getByRole('region',{name:'Settings',exact:true})).toHaveCount(0);
  await page.getByRole('button',{name:'About Foxy Scout',exact:true}).click();
  await expect(page.getByRole('heading',{name:'About Foxy Scout',exact:true})).toBeVisible();
- await expect(page.getByRole('heading',{name:'Build a better search',exact:true})).toBeVisible();
+ await expect(page.getByRole('heading',{name:'Search and compare',exact:true})).toBeVisible();
  await page.screenshot({path:'test-results/about-redesigned.png',fullPage:true});
  await page.getByRole('button',{name:'Back to players'}).click();
  await expect(page.getByLabel('Search players',{exact:true})).toHaveValue('Alex');
@@ -488,3 +488,16 @@ test('contract expiry has its own section above searchable column filters',async
  await expect(page.getByLabel('Condition 1 column',{exact:true})).toHaveValue('Consis');
  await page.screenshot({path:'test-results/contract-column-search.png',fullPage:true});
 });
+
+for (const edition of [26, 27]) {
+ test(`shows detected FM${edition} edition and reader notes`,async({page})=>{
+  const data=structuredClone(fixture);
+  data.fm_version=edition;
+  data.reader_warnings=['This save build has partial coverage.'];
+  await setup(page,data);
+  await expect(page.locator('.page-heading .badge')).toContainText(`FM${edition}`);
+  await expect(page.getByText('Save reader notes (1)',{exact:true})).toBeVisible();
+  await page.getByText('Save reader notes (1)',{exact:true}).click();
+  await expect(page.getByText('This save build has partial coverage.',{exact:true})).toBeVisible();
+ });
+}

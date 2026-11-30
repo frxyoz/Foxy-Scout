@@ -1,19 +1,52 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
   "productName": "Foxy Scout",
-  "version": "2.1.1",
+  "version": "2.2.0",
   "identifier": "local.foxy.scout",
   "build": {
-    "beforeDevCommand": "npm run dev",
+    "beforeDevCommand": "node scripts/build_desktop.mjs && npm run dev",
     "devUrl": "http://127.0.0.1:1420",
-    "beforeBuildCommand": "npm run build",
+    "beforeBuildCommand": "npm run build && node scripts/build_desktop.mjs",
     "frontendDist": "../frontend-dist"
   },
   "app": {
-    "windows": [{ "title": "Foxy Scout · FM24", "width": 1440, "height": 960, "minWidth": 920, "minHeight": 640 }],
+    "windows": [
+      {
+        "title": "Foxy Scout",
+        "width": 1440,
+        "height": 960,
+        "minWidth": 920,
+        "minHeight": 640
+      }
+    ],
     "security": {
       "csp": "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src ipc: http://ipc.localhost; object-src 'none'; base-uri 'self'; frame-src 'none'"
     }
   },
-  "bundle": {"active": true, "targets": ["app"], "icon": ["icons/icon.icns", "icons/icon.png"], "macOS": {"minimumSystemVersion": "10.15"}}
+  "bundle": {
+    "active": true,
+    "targets": "all",
+    "icon": [
+      "icons/icon.icns",
+      "icons/icon.png",
+      "icons/icon.ico"
+    ],
+    "macOS": {
+      "minimumSystemVersion": "13.0"
+    },
+    "externalBin": [
+      "binaries/foxy-reader"
+    ],
+    "resources": {
+      "../licenses/": "licenses/"
+    },
+    "linux": {
+      "deb": {
+        "depends": [
+          "libwebkit2gtk-4.1-0",
+          "libgtk-3-0"
+        ]
+      }
+    }
+  }
 }

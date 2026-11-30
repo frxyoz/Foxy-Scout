@@ -40,6 +40,16 @@ const rows: Row[] = [
   },
 ];
 describe("filter parity", () => {
+  it("does not coerce unknown core numbers into zero", () => {
+    for (const key of ["Age", "CA", "PA", "RoleRtg", "PotRtg"]) {
+      for (const value of [null, undefined, "", false]) {
+        expect(filterPlayers([{ ...rows[0], [key]: value }], {
+          ...defaults, age: [0, 100], ca: [0, 200], pa: [0, 200],
+          rating: [0, 100], potential: [0, 100],
+        }, "2031-08-17", 1)).toHaveLength(0);
+      }
+    }
+  });
   it("filters independent listing flags without treating unknown values as listed", () => {
     const input = [
       { ...rows[0], UID: 1, TransferListed: true, LoanListed: false },

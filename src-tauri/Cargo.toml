@@ -1,6 +1,6 @@
 [package]
 name = "foxy-scout"
-version = "2.1.1"
+version = "2.2.0"
 edition = "2021"
 default-run = "foxy-scout"
 
@@ -11,6 +11,7 @@ crate-type = ["staticlib", "cdylib", "rlib"]
 [[bin]]
 name = "foxy-scout"
 path = "src/main.rs"
+required-features = ["desktop"]
 
 [[bin]]
 name = "scout-data"
