@@ -50,6 +50,64 @@ def detect_version(path: Path) -> int:
     return version
 
 
+def human_count(path: Path):
+    index = read_index(path)
+    if "humans" not in index.sections:
+        return None
+    humans = read_section(index, "humans")
+    return struct.unpack_from("<H", humans, 8)[0] if len(humans) >= 10 else None
+
+
+def fm24_context(path: Path):
+    index = read_index(path)
+    count = human_count(path)
+    result = {"human_count": count, "clubs": []}
+    if count != 1:
+        return result
+    summary = read_section(index, "save_game_summary")
+    # FM24 Load Game summary: two length-prefixed strings (manager, current
+    # club) followed by its in-game date. Club identity is verified against
+    # the Rust club table; a blank/unemployed label never resolves to a club.
+    if summary[:8] != bytes.fromhex("03017461642e1600"):
+        return result
+    from datetime import date, timedelta
+    for at in range(8, len(summary) - 16):
+        manager_size = struct.unpack_from("<I", summary, at)[0]
+        if not 2 <= manager_size <= 100:
+            continue
+        next_at = at + 4 + manager_size
+        if next_at + 4 > len(summary):
+            continue
+        club_size = struct.unpack_from("<I", summary, next_at)[0]
+        end = next_at + 4 + club_size
+        if not 1 <= club_size <= 100 or end + 4 > len(summary):
+            continue
+        try:
+            manager = summary[at + 4:next_at].decode("utf-8")
+            club = summary[next_at + 4:end].decode("utf-8")
+        except UnicodeDecodeError:
+            continue
+        day, year = struct.unpack_from("<HH", summary, end)
+        day &= 511
+        if not (1 <= day <= 366 and 1901 <= year <= 2199) or not all(c.isprintable() for c in manager + club):
+            continue
+        clock = date(year, 1, 1) + timedelta(days=day - 1)
+        if clock.year == year:
+            result["clubs"].append({"name": club, "manager_name": manager})
+    return result
+
+
+def managed_context(save, path):
+    if human_count(path) != 1:
+        return None
+    clubs = list(save.managed_clubs())
+    if len(clubs) != 1:
+        return None
+    club = clubs[0]
+    return {"id": club.club_uid, "name": club.club_short_name or club.club_name,
+            "manager_name": club.manager_name}
+
+
 def personality(p):
     return {key: getattr(p, field) if p else None for key, field in PERSONALITY.items()}
 
@@ -119,7 +177,15 @@ def read_save(path: Path, expected: int):
                 raise ValueError("The save's in-game date could not be read.")
             # Nations have save-local IDs; never reuse the FM24 ordinal lookup.
             nations = {n.nation_id: f"Nation #{n.database_id}" for n in save.nations()}
-            players = [player_row(p, version, nations) for p in save.players()]
+            try:
+                managed = managed_context(save, path)
+            except fmsave.FmsaveError as error:
+                managed = None
+                warnings.warn(f"Current club could not be read: {error}", fmsave.FmsaveWarning)
+            player_records = save.players()
+            players = [player_row(p, version, nations) for p in player_records]
+            for row, player in zip(players, player_records):
+                row["my_club"] = None if managed is None or player.club_uid is None else player.club_uid == managed["id"]
             if not players:
                 raise ValueError("No readable players found in this save build.")
             staff = {}
@@ -127,7 +193,7 @@ def read_save(path: Path, expected: int):
                 staff.setdefault(p.uid, []).append(p)
             candidates = [staff_row(p, staff, version, nations) for p in save.staff_candidates()]
             result = {"players": players, "staff": candidates, "game_year": save.info.game_date.year,
-                      "game_date": save.info.game_date.isoformat(), "fm_version": version}
+                      "game_date": save.info.game_date.isoformat(), "fm_version": version, "managed_club": managed}
         result["reader_warnings"] = list(dict.fromkeys(str(w.message) for w in caught))[:10]
         return result
 
@@ -137,6 +203,7 @@ def main():
     parser.add_argument("path", type=Path, nargs="?")
     parser.add_argument("output", type=Path, nargs="?")
     parser.add_argument("--probe", action="store_true")
+    parser.add_argument("--fm24-context", action="store_true")
     parser.add_argument("--version", action="store_true")
     args = parser.parse_args()
     if args.version:
@@ -145,6 +212,11 @@ def main():
     if args.path is None:
         parser.error("a save path is required")
     version = detect_version(args.path)
+    if args.fm24_context:
+        if version != 24:
+            raise ValueError("Expected an FM24 save for the legacy manager context.")
+        print(json.dumps(fm24_context(args.path), ensure_ascii=False))
+        return
     if args.probe:
         print(version)
         return

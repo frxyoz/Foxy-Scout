@@ -70,6 +70,8 @@ pub fn enrich_players(players: &mut [Value], game_date: &str) {
             n(p, "wage") * 65
         };
         let mut row = json!({"Name":p["name"],"UID":n(p,"uid"),"Nation":p["nation"].as_str().unwrap_or(""),"Club":p["club"].as_str().filter(|s|!s.is_empty()).unwrap_or("-"),"Age":p["age"],"CA":p["ca"],"PA":p["pa"],"Diff":n(p,"pa")-n(p,"ca"),"Rep":n(p,"reputation"),"BestPos":pos_str,"Height":n(p,"height"),"Weight":if n(p,"weight")==0{Value::Null}else{p["weight"].clone()},"Foot":p["foot"].as_str().unwrap_or(""),"LeftFoot":foot(n(&a,"LF")),"RightFoot":foot(n(&a,"RF")),"DoB":dob,"Contract":contract,"Wage":if wage==0{Value::Null}else{json!(wage)},"Gender":p["gender"]});
+        row["WeeklyWage"] = if wage == 0 { Value::Null } else { json!(wage as f64 / 52.0) };
+        row["MyClub"] = p["my_club"].clone();
         row["ContractType"] = p["contract_terms"].clone();
         row["ProfessionalContractSigned"] = p["professional_contract_signed"].clone();
         let report = ratings::player_role_report(&a, &pos, n(p, "ca"), n(p, "pa"), n(p, "age"));
@@ -166,6 +168,18 @@ const POSITIONS: &[&str] = &[
 #[cfg(test)]
 mod parity_tests {
     use super::*;
+    #[test]
+    fn weekly_wages_keep_annual_usd_and_unknowns() {
+        let mut players = vec![
+            json!({"attributes": {}, "positions": {}, "personality": {}, "wage_annual_usd": 1_300_000}),
+            json!({"attributes": {}, "positions": {}, "personality": {}}),
+        ];
+        enrich_players(&mut players, "2031-08-17");
+        assert_eq!(players[0]["WeeklyWage"], json!(25_000.0));
+        assert_eq!(players[0]["Wage"], json!(1_300_000));
+        assert_eq!(players[0]["wage_annual_usd"], json!(1_300_000));
+        assert!(players[1]["WeeklyWage"].is_null());
+    }
     #[test]
     fn listing_badges_preserve_independent_flags_and_unknown_status() {
         let mut players: Vec<Value> = [None, Some(0), Some(1), Some(2), Some(3), Some(65)]

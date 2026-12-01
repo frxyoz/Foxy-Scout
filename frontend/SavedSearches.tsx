@@ -16,6 +16,7 @@ export interface SavedSearchesProps {
   mode: "Players" | "Staff";
   configuration: SearchConfiguration;
   disabled: boolean;
+  managedClub?: string;
   onLoad: (configuration: SearchConfiguration) => void;
 }
 type Entry = { id: string; name: string; configuration: SearchConfiguration; builtIn?: boolean };
@@ -26,6 +27,13 @@ export function youthSearch(currency: string, rate: number): Entry {
         { column: "ProfessionalContractSigned", operator: "boolean", value: "false" }] },
       sort: { key: "PA", asc: false }, group: "Overview", columns: [...overview], currency, rate } };
 }
+export function myClubSearch(currency: string, rate: number): Entry {
+  return { id: "builtin-my-club", name: "My club", builtIn: true,
+    configuration: { mode: "Players", filters: { ...structuredClone(defaults), age: [0, 100],
+      columnRules: [{ column: "MyClub", operator: "boolean", value: "true" }] },
+      sort: { key: "CA", asc: false }, group: "Overview", columns: [...overview], currency, rate } };
+}
+const removedLoanColumns = new Set(["SuggestedLoanFee", "SuggestedWeeklyLoanFee"]);
 const storageKey = "foxy-saved-searches-v1";
 const isObject = (value: unknown): value is Record<string, unknown> => !!value && typeof value === "object" && !Array.isArray(value);
 const isText = (value: unknown): value is string => typeof value === "string" && value.length <= 1000;
@@ -44,11 +52,11 @@ function parseConfiguration(value: unknown): SearchConfiguration | null {
     || !Array.isArray(f.columnRules) || f.columnRules.length > 200 || !f.columnRules.every(rule => isObject(rule)
       && isText(rule.column) && isText(rule.operator) && isText(rule.value))) return null;
   const shared = {
-    search: f.search, sort: f.sort, age: [...f.age] as [number, number], nations: [...f.nations], min: f.min,
-    columnRules: f.columnRules.map(rule => ({ column: rule.column, operator: rule.operator, value: rule.value })) as ColumnRule[],
+    search: f.search, sort: removedLoanColumns.has(f.sort) ? "CA" : f.sort, age: [...f.age] as [number, number], nations: [...f.nations], min: f.min,
+    columnRules: f.columnRules.filter(rule => !removedLoanColumns.has(rule.column)).map(rule => ({ column: rule.column, operator: rule.operator, value: rule.value })) as ColumnRule[],
   };
   const common = { group: value.group, currency: String(value.currency), rate: value.rate,
-    sort: value.sort === null ? null : { key: value.sort.key as string, asc: value.sort.asc as boolean } };
+    sort: value.sort === null || removedLoanColumns.has(String(value.sort.key)) ? null : { key: value.sort.key as string, asc: value.sort.asc as boolean } };
   if (value.mode === "Staff") {
     if (!isText(f.attr) || (f.roles !== undefined && !isTexts(f.roles)) || (f.preferredRoles !== undefined && !isTexts(f.preferredRoles))) return null;
     return { ...common, mode: "Staff", filters: { ...shared, attr: f.attr, roles: (f.roles as string[] | undefined)?.slice() || [], preferredRoles: (f.preferredRoles as string[] | undefined)?.slice() || [] } };
@@ -57,9 +65,9 @@ function parseConfiguration(value: unknown): SearchConfiguration | null {
     || !isTexts(f.positions) || !isNumber(f.max) || !isText(f.basis) || !isText(f.scenario)
     || !isText(f.contract) || !isText(f.listing) || !isTexts(value.columns)) return null;
   if ((f.contractFrom !== undefined && !isText(f.contractFrom)) || (f.contractTo !== undefined && !isText(f.contractTo))) return null;
-  return { ...common, mode: "Players", columns: [...value.columns], filters: {
+  return { ...common, mode: "Players", columns: value.columns.filter(column => !removedLoanColumns.has(column)), filters: {
     ...shared, club: f.club, ca: [...f.ca], pa: [...f.pa], rating: [...f.rating], potential: [...f.potential],
-    positions: [...f.positions], max: f.max, basis: f.basis, scenario: f.scenario, contract: f.contract, contractFrom: f.contractFrom || "", contractTo: f.contractTo || "", listing: f.listing,
+    positions: [...f.positions], min: removedLoanColumns.has(f.basis) ? 0 : shared.min, max: removedLoanColumns.has(f.basis) ? 0 : f.max, basis: removedLoanColumns.has(f.basis) ? defaults.basis : f.basis, scenario: f.scenario, contract: f.contract, contractFrom: f.contractFrom || "", contractTo: f.contractTo || "", listing: f.listing,
   } };
 }
 
@@ -92,7 +100,7 @@ function SearchIcon({ action }: { action: "save" | "load" | "update" | "rename" 
   </svg>;
 }
 
-export function SavedSearches({ mode, configuration, disabled, onLoad }: SavedSearchesProps) {
+export function SavedSearches({ mode, configuration, disabled, managedClub, onLoad }: SavedSearchesProps) {
   const id = useId();
   const [initial] = useState(readEntries);
   const [entries, setEntries] = useState(initial.entries);
@@ -100,7 +108,7 @@ export function SavedSearches({ mode, configuration, disabled, onLoad }: SavedSe
   const [name, setName] = useState("");
   const [nameError, setNameError] = useState("");
   const [selectedId, setSelectedId] = useState("");
-  const options = [...(mode === "Players" ? [youthSearch(configuration.currency, configuration.rate)] : []), ...entries.filter(entry => entry.configuration.mode === mode)];
+  const options = [...(mode === "Players" ? [myClubSearch(configuration.currency, configuration.rate), youthSearch(configuration.currency, configuration.rate)] : []), ...entries.filter(entry => entry.configuration.mode === mode)];
   const selected = options.find(entry => entry.id === selectedId);
   useEffect(() => { setName(""); setNameError(""); setSelectedId(""); }, [mode]);
 
@@ -153,7 +161,8 @@ export function SavedSearches({ mode, configuration, disabled, onLoad }: SavedSe
           if (entry) load(entry); else setMessage("");
         }}><option value="">Choose a search to apply…</option>{options.map(entry => <option key={entry.id} value={entry.id}>{entry.name}</option>)}</Select>
       </>}
-      {selected?.builtIn && <p className="filter-hint">Built-in: ages 15–16, PA 150+, youth terms and no decoded signed professional contract, highest PA first. Check Approach to Sign in FM for eligibility and any compensation. Change filters and save under a new name to customize.</p>}
+      {selected?.id === "builtin-my-club" && <p className="filter-hint">{managedClub ? `Current club: ${managedClub}. This search follows the human manager’s club in the loaded save.` : "No current club detected for a single employed human manager. Load an employed manager’s save to use this search. Multiple human managers cannot be resolved automatically."}</p>}
+      {selected?.id === "builtin-youth-before-pro" && <p className="filter-hint">Built-in: ages 15–16, PA 150+, youth terms and no decoded signed professional contract, highest PA first. Check Approach to Sign in FM for eligibility and any compensation. Change filters and save under a new name to customize.</p>}
       <label htmlFor={`${id}-name`}>Search name</label>
       <div className="saved-search-name">
         <input id={`${id}-name`} type="text" maxLength={80} value={name} aria-invalid={!!nameError} aria-describedby={nameError ? `${id}-name-error` : undefined} placeholder="e.g. Young prospects"

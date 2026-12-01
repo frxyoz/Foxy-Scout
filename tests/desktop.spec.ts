@@ -308,9 +308,9 @@ test('numeric filters allow clearing and replacing digits before restoring defau
   await input.blur();
   await expect(input).toHaveValue(defaults[i]);
  }
- await age.fill('2');
+ await age.fill('-2');
  await age.press('Enter');
- await expect(age).toHaveValue('15');
+ await expect(age).toHaveValue('0');
  await page.getByRole('button',{name:'Staff',exact:true}).click();
  const staffInputs=page.locator('aside form input[type="number"]');
  for(const [i,value] of ['18','80','1'].entries()){

@@ -383,3 +383,89 @@ test('custom column menus provide categories, compact choices, search and keyboa
  expect(narrow.y+narrow.height).toBeLessThanOrEqual(844);
  await page.screenshot({path:'test-results/custom-column-menu-mobile.png',fullPage:false});
 });
+
+test('My club search uses the loaded manager club and stays dynamic across saves',async({page})=>{
+ const data=structuredClone(fixture);
+ data.managed_club={id:41,name:'North FC',manager_name:'Human Manager'};
+ data.players=data.players.map((r:any,i:number)=>({...r,Age:i===0?41:r.Age,MyClub:i===0}));
+ await setup(page,data);
+ const panel=await openSaved(page);
+ await panel.getByLabel('Saved searches',{exact:true}).selectOption('builtin-my-club');
+ await expect(rows(page)).toHaveCount(1);
+ await expect(rows(page).first()).toHaveAttribute('aria-label','Open '+data.players[0].Name);
+ await expect(panel.getByText('Current club: North FC.',{exact:false})).toBeVisible();
+ await page.getByRole('button',{name:'Apply filters',exact:true}).click();
+ await expect(rows(page)).toHaveCount(1);
+ for(const name of ['Update search','Rename search','Delete search'])await expect(panel.getByRole('button',{name,exact:true})).toBeDisabled();
+ // The built-in refers to MyClub, rather than saving yesterday's club name.
+ data.managed_club={id:42,name:'South FC',manager_name:'Human Manager'};
+ data.players=data.players.map((r:any,i:number)=>({...r,MyClub:i===1}));
+ await page.locator('aside summary').getByText('Save file',{exact:true}).click();
+ await page.getByRole('button',{name:'Load save',exact:true}).click();
+ await expect(panel.getByText('Current club: South FC.',{exact:false})).toBeVisible();
+ await expect(rows(page)).toHaveCount(1);
+ await expect(rows(page).first()).toHaveAttribute('aria-label','Open '+data.players[1].Name);
+ await page.getByRole('button',{name:'Export CSV',exact:true}).click();
+ await page.getByRole('button',{name:'Save CSV',exact:true}).click();
+ const text=await page.evaluate(()=>(window as any).__exports[0].contents);
+ expect(text).toContain(data.players[1].Name);
+ expect(text).not.toContain(data.players[0].Name);
+});
+
+test('My club search without an employed manager gives no matches and explains why',async({page})=>{
+ const data=structuredClone(fixture);
+ data.managed_club=null;
+ data.players=data.players.map((r:any)=>({...r,MyClub:null}));
+ await setup(page,data);
+ const panel=await openSaved(page);
+ await panel.getByLabel('Saved searches',{exact:true}).selectOption('builtin-my-club');
+ await expect(rows(page)).toHaveCount(0);
+ await expect(panel.getByText('No current club detected',{exact:false})).toBeVisible();
+});
+
+test('weekly wages use display currency in the table, player report and export',async({page})=>{
+ const data=structuredClone(fixture);
+ data.players=data.players.map((r:any,i:number)=>({...r,Wage:i===0?1300000:null,WeeklyWage:i===0?25000:null}));
+ await setup(page,data);
+ await page.getByRole('button',{name:'Settings',exact:true}).click();
+ await page.getByLabel('Currency',{exact:true}).selectOption('USD');
+ await page.keyboard.press('Escape');
+ await expect(page.getByRole('columnheader',{name:'Weekly wage',exact:false})).toBeVisible();
+ await expect(page.getByRole('row',{name:'Open '+data.players[0].Name,exact:true})).toContainText('$25,000');
+ await page.getByRole('button',{name:'Export CSV',exact:true}).click();
+ await page.getByRole('button',{name:'Save CSV',exact:true}).click();
+ const text=await page.evaluate(()=>(window as any).__exports[0].contents);
+ expect(text).toContain('WeeklyWage');expect(text).toContain('"25000"');expect(text).toContain('"1300000"');
+ await page.getByRole('row',{name:'Open '+data.players[0].Name,exact:true}).click();
+ await expect(page.getByText('Weekly wage',{exact:true})).toBeVisible();
+ await expect(page.getByText('Annual wage',{exact:true})).toHaveCount(0);
+});
+
+test('removed loan-fee columns and saved filters do not return after migration',async({page})=>{
+ await page.addInitScript(()=>localStorage.setItem('foxy-columns-v7',JSON.stringify(['Club','CA','SuggestedLoanFee','SuggestedWeeklyLoanFee','WeeklyWage'])));
+ await setup(page);
+ await expect(page.getByRole('columnheader',{name:/loan fee/i})).toHaveCount(0);
+ const panel=await openSaved(page);
+ await panel.getByLabel('Search name',{exact:true}).fill('Legacy loan filters');
+ await panel.getByRole('button',{name:'Save search',exact:true}).click();
+ await page.evaluate(()=>{
+  const entries=JSON.parse(localStorage.getItem('foxy-saved-searches-v1')!);
+  const config=entries[0].configuration;
+  config.columns.push('SuggestedLoanFee','SuggestedWeeklyLoanFee');
+  config.filters.basis='SuggestedWeeklyLoanFee';config.filters.min=1;config.filters.max=2;
+  config.filters.columnRules=[{column:'SuggestedLoanFee',operator:'gte',value:'5000'}];
+  config.filters.sort='SuggestedWeeklyLoanFee';config.sort={key:'SuggestedWeeklyLoanFee',asc:false};
+  localStorage.setItem('foxy-saved-searches-v1',JSON.stringify(entries));
+ });
+ await page.reload();
+ await page.getByRole('button',{name:'Load save',exact:true}).click();
+ await saved(page).getByLabel('Saved searches',{exact:true}).selectOption({label:'Legacy loan filters'});
+ await expect(rows(page)).toHaveCount(fixture.players.length);
+ await expect(page.getByRole('columnheader',{name:/loan fee/i})).toHaveCount(0);
+ await expect(page.getByLabel('Condition 1 column',{exact:true})).toHaveCount(0);
+ await expect(page.getByLabel('Filter price by',{exact:true})).toHaveValue('MarketValue');
+ await page.getByRole('button',{name:'Export CSV',exact:true}).click();
+ await page.getByRole('button',{name:'Save CSV',exact:true}).click();
+ const contents=await page.evaluate(()=>(window as any).__exports[0].contents);
+ expect(contents).not.toContain('SuggestedLoanFee');expect(contents).not.toContain('SuggestedWeeklyLoanFee');
+});

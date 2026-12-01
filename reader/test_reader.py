@@ -57,3 +57,20 @@ def test_reader_cli_produces_json_and_errors_do_not_overwrite_save(tmp_path):
     result = subprocess.run([sys.executable, str(ROOT / "reader/main.py"), str(path), str(path)], capture_output=True)
     assert result.returncode != 0
     assert path.read_bytes() == before
+
+
+def test_managed_club_uses_identity_not_names_and_unknown_stays_unknown():
+    result = read_save(ROOT / "tests/fixtures/fm26-synthetic.fm", 26)
+    assert result["managed_club"]["name"] == "Northbridge"
+    assert any(p["my_club"] is True for p in result["players"])
+    assert any(p["my_club"] is False for p in result["players"])
+    result = read_save(ROOT / "tests/fixtures/fm27-synthetic.fm", 27)
+    assert result["managed_club"] is None
+    assert all(p["my_club"] is None for p in result["players"])
+
+
+def test_multiple_humans_never_select_an_arbitrary_manager():
+    from unittest.mock import patch
+    from main import managed_context
+    with patch("main.human_count", return_value=2):
+        assert managed_context(None, ROOT / "tests/fixtures/fm26-synthetic.fm") is None

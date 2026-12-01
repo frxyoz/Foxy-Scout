@@ -47,6 +47,7 @@ type Snapshot = {
   game_year: number;
   fm_version: number;
   reader_warnings?: string[];
+  managed_club?: {id: number; name: string; manager_name?: string} | null;
   cache_hit: boolean;
   elapsed_ms: number;
 };
@@ -864,7 +865,7 @@ function Report({
                   ["Contract until", row.Contract],
                   ["Contract type", row.ContractType],
                   ["Professional contract signed", row.ProfessionalContractSigned == null ? "Unknown" : row.ProfessionalContractSigned ? "Yes" : "No"],
-                  ["Annual wage", money(row.Wage)],
+                  ["Weekly wage", money(row.WeeklyWage)],
                   [
                     "Market value range",
                     money(row.MarketValueLo) + " – " + money(row.MarketValueHi),
@@ -931,7 +932,7 @@ function Comparison({
           "MarketValue",
           "SaleValue",
           "ReleaseClause",
-          "Wage",
+          "WeeklyWage",
         ]
       : group === "Contract & bio"
         ? [
@@ -942,7 +943,7 @@ function Comparison({
             "Height",
             "Weight",
             "Rep",
-            "Wage",
+            "WeeklyWage",
           ]
         : groups[group] || [];
   return (
@@ -992,7 +993,7 @@ function Comparison({
                 "Age",
                 "SaleValue",
                 "ReleaseClause",
-                "Wage",
+                "WeeklyWage",
                 "Dirt",
                 "InjP",
                 "Contr",
@@ -1055,10 +1056,12 @@ function App() {
     [exportOpen, setExportOpen] = useState(false),
     [activeList, setActiveList] = useState(""),
     [playerTag, setPlayerTag] = useState(""),
-    [columns, setColumns] = useSaved<string[]>("foxy-columns-v4", (() => {
-      const previous = saved<string[]>("foxy-columns-v3", saved<string[]>("foxy-columns-v2", saved<string[]>("foxy-columns", overview)));
-      const next = (previous.includes("ValueDifference") ? [...previous] : [...previous, "ValueDifference"]).filter(key => key !== "Nation" && !contractColumns.includes(key));
+    [columns, setColumns] = useSaved<string[]>("foxy-columns-v8", (() => {
+      const previous = saved<string[]>("foxy-columns-v7", saved<string[]>("foxy-columns-v6", saved<string[]>("foxy-columns-v5", saved<string[]>("foxy-columns-v4", saved<string[]>("foxy-columns-v3", saved<string[]>("foxy-columns-v2", saved<string[]>("foxy-columns", overview)))))));
+      const next = (previous.includes("ValueDifference") ? [...previous] : [...previous, "ValueDifference"])
+        .filter(key => key !== "Nation" && !contractColumns.includes(key) && !["SuggestedLoanFee", "SuggestedWeeklyLoanFee"].includes(key));
       next.splice(next.includes("BestPos") ? next.indexOf("BestPos") + 1 : next.length, 0, "Nation");
+      if (!next.includes("WeeklyWage")) next.push("WeeklyWage");
       return next;
     })()),
     [currency, setCurrency] = useSaved("foxy-currency", "EUR"),
@@ -1463,6 +1466,7 @@ function App() {
           </div>
         </details>
         {view === "list" && <SavedSearches key={mode} mode={mode === "Staff" ? "Staff" : "Players"} configuration={configuration}
+          managedClub={snapshot?.managed_club?.name}
           disabled={(mode === "Staff" ? sf : draft).columnRules.some(rule => !!ruleError(rule))} onLoad={restoreSearch} />}
         {view === "list" && mode === "Players" && (
           <form
@@ -1500,8 +1504,9 @@ function App() {
                   label="Player age"
                   value={draft.age}
                   onChange={(v) => setFilter("age", v)}
-                  min={15}
-                  max={40}
+                  min={0}
+                  max={100}
+                  fallback={defaults.age}
                 />
                 <Multi
                   label="Positions"
@@ -1556,6 +1561,7 @@ function App() {
                         min={0}
                         fallback={defaults[k]}
                         value={draft[k]}
+                        step="any"
                         title="0 = unbounded"
                         onChange={(v) => setFilter(k, v)}
                       />
@@ -1808,7 +1814,7 @@ function App() {
             <h3>Save data</h3>
             <p>
               CA, PA, attributes and position familiarity come from the save.
-              Players must have a confirmed age of 15–40. Staff attributes are
+              Player ages use the save date and date of birth. Staff attributes are
               grouped into coaching, scouting, mental and medical sheets.
               Available staff fields depend on the save edition. FM24 staff
               employers and contracts are not available. FM26/27 nationalities

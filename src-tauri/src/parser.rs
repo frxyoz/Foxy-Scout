@@ -30,6 +30,8 @@ pub struct ParseResult {
     pub fm_version: i32,
     #[serde(default)]
     pub reader_warnings: Vec<String>,
+    #[serde(default)]
+    pub managed_club: Option<crate::save_reader::ManagedClub>,
 }
 pub fn u16_at(d: &[u8], p: usize) -> Option<u16> {
     Some(u16::from_le_bytes(
@@ -846,6 +848,11 @@ pub fn parse_save_file(path: &Path) -> Result<ParseResult, String> {
         crate::contracts::legacy_fallback(&data, &mut players, version, year);
     }
     crate::clubs::annotate_records(&data, &mut players, version);
+    let (managed_club, club_teams) = crate::save_reader::fm24_managed_club(path, &data)?;
+    for player in &mut players {
+        player["my_club"] = json!(managed_club.as_ref().and_then(|_| player["club_id"].as_u64()
+            .map(|id| club_teams.contains(&(id as u32)))));
+    }
     for r in &mut players {
         if let Some(born) = NaiveDate::from_ymd_opt(
             number(r, "birth_year") as i32,
@@ -868,6 +875,7 @@ pub fn parse_save_file(path: &Path) -> Result<ParseResult, String> {
         game_date: date.to_string(),
         fm_version: version,
         reader_warnings: vec![],
+        managed_club,
     })
 }
 #[cfg(test)]

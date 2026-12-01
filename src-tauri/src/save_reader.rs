@@ -106,3 +106,60 @@ mod tests {
         }
     }
 }
+
+#[derive(Clone, Debug, serde::Serialize, serde::Deserialize)]
+pub struct ManagedClub {
+    pub id: u32,
+    pub name: String,
+    pub manager_name: Option<String>,
+}
+#[derive(serde::Deserialize)]
+struct Fm24Context {
+    human_count: Option<u16>,
+    clubs: Vec<SummaryClub>,
+}
+#[derive(serde::Deserialize)]
+struct SummaryClub {
+    name: String,
+    manager_name: String,
+}
+
+pub fn fm24_managed_club(
+    path: &Path,
+    data: &[u8],
+) -> Result<(Option<ManagedClub>, Vec<u32>), String> {
+    let output = run_reader(&[path.as_os_str(), std::ffi::OsStr::new("--fm24-context")])?;
+    let context: Fm24Context = serde_json::from_slice(&output.stdout)
+        .map_err(|e| format!("Invalid manager context: {e}"))?;
+    Ok(resolve_fm24_club(data, context))
+}
+fn resolve_fm24_club(data: &[u8], context: Fm24Context) -> (Option<ManagedClub>, Vec<u32>) {
+    if context.human_count != Some(1) {
+        return (None, vec![]);
+    }
+    let (entries, selected) = crate::clubs::build_club_table(data);
+    let candidates: Vec<_> = entries
+        .iter()
+        .enumerate()
+        .filter_map(|(i, entry)| {
+            context
+                .clubs
+                .iter()
+                .find(|club| club.name == entry.short || club.name == entry.name)
+                .map(|club| (i, entry, club))
+        })
+        .collect();
+    if let [(i, entry, club)] = candidates.as_slice() {
+        if let Some(teams) = &selected[*i] {
+            return (
+                Some(ManagedClub {
+                    id: entry.club_id,
+                    name: entry.short.clone(),
+                    manager_name: Some(club.manager_name.clone()),
+                }),
+                teams.clone(),
+            );
+        }
+    }
+    (None, vec![])
+}

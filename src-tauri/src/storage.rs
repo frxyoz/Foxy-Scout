@@ -10,7 +10,7 @@ use std::{
     time::{Instant, UNIX_EPOCH},
 };
 
-const SCHEMA: &str = "foxy-multi-edition-v6";
+const SCHEMA: &str = "foxy-club-weekly-wages-v10";
 #[derive(Serialize, Deserialize, Debug)]
 pub struct Snapshot {
     pub players: Vec<Value>,
@@ -20,6 +20,8 @@ pub struct Snapshot {
     pub fm_version: i32,
     #[serde(default)]
     pub reader_warnings: Vec<String>,
+    #[serde(default)]
+    pub managed_club: Option<crate::save_reader::ManagedClub>,
     pub cache_hit: bool,
     pub elapsed_ms: u128,
 }
@@ -146,6 +148,7 @@ where
         game_date: parsed.game_date,
         fm_version: parsed.fm_version,
         reader_warnings: parsed.reader_warnings,
+        managed_club: parsed.managed_club,
         cache_hit: false,
         elapsed_ms: start.elapsed().as_millis(),
     };
@@ -244,6 +247,7 @@ mod tests {
             game_date: "2031-08-17".into(),
             fm_version: 24,
             reader_warnings: vec![],
+            managed_club: None,
         })
     }
     #[test]
@@ -256,6 +260,9 @@ mod tests {
             let first = load_save_at(&path, false, &cache, |p| {
                 let mut parsed = fixture(p)?;
                 parsed.fm_version = version;
+                parsed.managed_club = Some(crate::save_reader::ManagedClub {
+                    id: 42, name: "Example FC".into(), manager_name: Some("Human".into()),
+                });
                 parsed.reader_warnings = vec!["Partial build coverage".into()];
                 Ok(parsed)
             }).unwrap();
@@ -263,6 +270,7 @@ mod tests {
             let cached = load_save_at(&path, false, &cache, |_| panic!("must use cache")).unwrap();
             assert!(cached.cache_hit);
             assert_eq!(cached.fm_version, version);
+            assert_eq!(cached.managed_club.as_ref().unwrap().name, "Example FC");
             assert_eq!(cached.reader_warnings, first.reader_warnings);
         }
     }

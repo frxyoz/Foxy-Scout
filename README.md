@@ -28,7 +28,14 @@ Notebooks are stored locally in the app. Save paths start separately: under **Ma
 
 In either workspace, enable **Compare**, select two to six rows and choose **Compare selected**. Player and staff selections are independent. Applied-filter buttons remove individual conditions immediately; unapplied changes are still marked separately.
 
+## My club
+
+Choose **My club** in Saved searches to filter players at the human manager's current club. It resolves the club from the loaded save and updates when you change saves or jobs. Unemployed, unidentified, and multiple-manager saves do not select a club automatically. Club membership uses decoded team/club identities, rather than a name substring.
+
+
 ## Currency
+
+Player tables, comparisons and reports show **weekly wages** (annual normalized USD divided by 52). The annual wage remains available as a separate column. Both periods use the selected display currency and export as separate fields.
 
 Money values are decoded into a normalized USD amount using the edition-specific conversion model. Settings can display and export euros using an editable exchange rate. The current parser does not extract a native euro denomination from a save; it uses the normalized values produced by the save data model.
 

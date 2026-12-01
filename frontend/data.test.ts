@@ -40,6 +40,13 @@ const rows: Row[] = [
   },
 ];
 describe("filter parity", () => {
+  it("converts weekly wages without changing annual records", () => {
+    const row = { ...rows[0], Wage: 1300000, WeeklyWage: 25000 };
+    expect(currencyRow(row, 0.8, "€").WeeklyWage).toBe(20000);
+    expect(csv([row], 0.8, "€", { columns: ["WeeklyWage"] })).toContain('"20000"');
+    expect(row.Wage).toBe(1300000);
+    expect(row.WeeklyWage).toBe(25000);
+  });
   it("does not coerce unknown core numbers into zero", () => {
     for (const key of ["Age", "CA", "PA", "RoleRtg", "PotRtg"]) {
       for (const value of [null, undefined, "", false]) {

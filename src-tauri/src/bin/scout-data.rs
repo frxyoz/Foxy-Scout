@@ -21,7 +21,7 @@ fn run() -> Result<(), String> {
         // Keep original raw records separately for exact binary-reader comparison.
         let raw = p.players.clone();
         foxy_scout::enrich::enrich_players(&mut p.players, &p.game_date);
-        serde_json::json!({"players":raw,"table":p.players,"staff":p.staff,"game_year":p.game_year,"game_date":p.game_date,"fm_version":p.fm_version,"parse_ms":parse_ms,"total_ms":start.elapsed().as_millis()})
+        serde_json::json!({"players":raw,"table":p.players,"staff":p.staff,"game_year":p.game_year,"game_date":p.game_date,"fm_version":p.fm_version,"managed_club":p.managed_club,"parse_ms":parse_ms,"total_ms":start.elapsed().as_millis()})
     };
     let bytes = serde_json::to_vec(&snapshot).map_err(|e| e.to_string())?;
     fs::write(&args[1], bytes).map_err(|e| e.to_string())?;

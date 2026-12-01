@@ -176,9 +176,11 @@ export const labels: Record<string, string> = {
   ValueDifference: "Market − Sale",
   TransferListed: "Transfer listed",
   LoanListed: "Loan listed",
+  MyClub: "My club",
   ReleaseClause: "Release cap",
   SaleValueBasis: "Sale basis",
   Wage: "Annual wage",
+  WeeklyWage: "Weekly wage",
   Rep: "Reputation",
 };
 export const positions = [
@@ -216,6 +218,7 @@ export const overview = [
   "MarketValue",
   "SaleValue",
   "ValueDifference",
+  "WeeklyWage",
 ];
 export const extras = [
   "Club",
@@ -233,9 +236,11 @@ export const extras = [
   "MarketValue",
   "SaleValue",
   "ValueDifference",
+  "WeeklyWage",
   "ReleaseClause",
   "TransferListed",
   "LoanListed",
+  "MyClub",
   "SaleValueBasis",
   "Contract",
   "ContractType",
@@ -250,6 +255,7 @@ export const extras = [
 export const isMoney = (k: string) =>
   k === "ValueDifference" ||
   k === "Wage" ||
+  k === "WeeklyWage" ||
   (/^(MarketValue|SaleValue|ReleaseClause)/.test(k) &&
     !k.includes("Basis") &&
     k !== "ReleaseClauses");
@@ -452,7 +458,7 @@ export function searchColumns(rows: Row[], candidates: string[]): SearchColumn[]
   const numeric = new Set(["Age", "CA", "PA", "Diff", "Rep", "Reputation", "RoleRtg", "PotRtg", "UID", "Height", "Weight", ...Object.values(groups).flat(), ...Object.values(staffGroups).flat()]);
   for (const key of candidates) if (!kinds.has(key)) kinds.set(key,
     isMoney(key) || numeric.has(key) || key.startsWith("Pos_") || key.startsWith("RolePreference_") ? "number"
-    : ["TransferListed", "LoanListed", "ProfessionalContractSigned"].includes(key) ? "boolean" : "text");
+    : ["TransferListed", "LoanListed", "ProfessionalContractSigned", "MyClub"].includes(key) ? "boolean" : "text");
   return [...kinds].map(([key, kind]) => ({ key, label: columnLabel(key), kind: key === "DoB" || key === "Contract" ? "date" as const : kind }))
     .sort((a, b) => a.label.localeCompare(b.label));
 }
