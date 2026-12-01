@@ -31,7 +31,7 @@ import {
 import { ColumnFilters } from "./ColumnFilters";
 import { ColumnPicker } from "./ColumnPicker";
 import { AppHeader } from "./AppHeader";
-import { Preferences, Appearance, Accent, Motion, Density } from "./Preferences";
+import { Preferences, Appearance, Motion, Density } from "./Preferences";
 import { SavedSearches, SearchConfiguration } from "./SavedSearches";
 import { ActiveFilters } from "./ActiveFilters";
 import { NotebookPanel, PlayerNotebook, useScoutingNotebook } from "./ScoutingNotebook";
@@ -1064,7 +1064,6 @@ function App() {
     [currency, setCurrency] = useSaved("foxy-currency", "EUR"),
     [rate, setRate] = useSaved("foxy-rate", 1.1127),
     [appearance, setAppearance] = useSaved<Appearance>("foxy-appearance", localStorage.getItem("foxy-night") === null ? "system" : saved("foxy-night", false) ? "dark" : "light"),
-    [accent, setAccent] = useSaved<Accent>("foxy-accent", "rust"),
     [density, setDensity] = useSaved<Density>("foxy-density", "comfortable"),
     [motion, setMotion] = useSaved<Motion>("foxy-motion", "system"),
     [showRatingBars, setShowRatingBars] = useSaved("foxy-rating-bars", true),
@@ -1103,11 +1102,10 @@ function App() {
   }, [appearance]);
   useEffect(() => {
     const root = document.documentElement;
-    root.dataset.accent = accent;
     root.dataset.density = density;
     root.dataset.motion = motion;
     root.dataset.ratingBars = showRatingBars ? "visible" : "hidden";
-  }, [accent, density, motion, showRatingBars]);
+  }, [density, motion, showRatingBars]);
   useEffect(() => {
     if (hadCurrencyPreference) return;
     invoke<{ currency?: string; usd_per_eur?: number }>("load_preferences")
@@ -1743,11 +1741,11 @@ function App() {
       </aside>
       <main>
         <AppHeader onAbout={() => setView("about")} onQuit={() => invoke("quit_app").catch(e => setError(String(e)))} settings={
-          <Preferences appearance={appearance} accent={accent} density={density} motion={motion} showRatingBars={showRatingBars} currency={currency} rate={rate}
+          <Preferences appearance={appearance} density={density} motion={motion} showRatingBars={showRatingBars} currency={currency} rate={rate}
             showKeybindBar={showKeybindBar} onShowKeybindBarChange={setShowKeybindBar} onShowShortcuts={() => setShortcutsOpen(true)}
-            onAppearanceChange={setAppearance} onAccentChange={setAccent} onDensityChange={setDensity} onMotionChange={setMotion} onShowRatingBarsChange={setShowRatingBars}
+            onAppearanceChange={setAppearance} onDensityChange={setDensity} onMotionChange={setMotion} onShowRatingBarsChange={setShowRatingBars}
             onCurrencyChange={setCurrency} onRateChange={setRate} onReset={() => {
-              setAppearance("system"); setAccent("rust"); setDensity("comfortable"); setMotion("system"); setShowRatingBars(true); setShowKeybindBar(true); setCurrency("EUR"); setRate(1.1127);
+              setAppearance("system"); setDensity("comfortable"); setMotion("system"); setShowRatingBars(true); setShowKeybindBar(true); setCurrency("EUR"); setRate(1.1127);
             }} />
         }/>
         {error && (

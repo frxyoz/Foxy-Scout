@@ -29,8 +29,9 @@ async function openSettings(page:Page){
  await expect(page.getByRole('heading',{name:'Preferences',exact:true})).toBeVisible();
 }
 
-test('appearance follows the system, color choices persist and settings preserve focus',async({page})=>{
+test('appearance follows the system, ignores old accent choices and preserves focus',async({page})=>{
  await page.emulateMedia({colorScheme:'light'});
+ await page.addInitScript(() => localStorage.setItem('foxy-accent', JSON.stringify('blue')));
  await setup(page);
  await openSettings(page);
  await expect(page.getByLabel('Appearance',{exact:true})).toHaveValue('system');
@@ -38,20 +39,19 @@ test('appearance follows the system, color choices persist and settings preserve
  await expect(page.locator('html')).toHaveAttribute('data-theme','night');
  await page.emulateMedia({colorScheme:'light'});
  await expect(page.locator('html')).toHaveAttribute('data-theme','light');
- for(const color of ['Rust','Blue','Green','Purple','Red','Slate']){
-  const swatch=settings(page).getByRole('button',{name:color,exact:true});
-  await swatch.click();
-  await expect(swatch).toHaveAttribute('aria-pressed','true');
- }
+ await expect(settings(page).getByRole('group',{name:'Accent color',exact:true})).toHaveCount(0);
+ await expect(page.locator('html')).not.toHaveAttribute('data-accent');
+ expect(await page.locator('html').evaluate(el => getComputedStyle(el).getPropertyValue('--accent').trim())).toBe('#a64017');
+ await settings(page).screenshot({path:'test-results/preferences-fixed-palette-light.png'});
  await page.getByLabel('Appearance',{exact:true}).selectOption('dark');
- await settings(page).getByRole('button',{name:'Blue',exact:true}).click();
  await page.getByRole('button',{name:'Close settings',exact:true}).click();
  await expect(page.getByRole('button',{name:'Settings',exact:true})).toBeFocused();
  await page.reload();
  await openSettings(page);
  await expect(page.getByLabel('Appearance',{exact:true})).toHaveValue('dark');
- await expect(settings(page).getByRole('button',{name:'Blue',exact:true})).toHaveAttribute('aria-pressed','true');
- await expect(page.locator('html')).toHaveAttribute('data-accent','blue');
+ await expect(settings(page).getByRole('group',{name:'Accent color',exact:true})).toHaveCount(0);
+ expect(await page.locator('html').evaluate(el => getComputedStyle(el).getPropertyValue('--accent').trim())).toBe('#ff944d');
+ await settings(page).screenshot({path:'test-results/preferences-fixed-palette-dark.png'});
  await page.keyboard.press('Escape');
  await expect(settings(page)).toHaveCount(0);
  await expect(page.getByRole('button',{name:'Settings',exact:true})).toBeFocused();
@@ -94,13 +94,11 @@ test('exchange-rate drafts allow blank input and reset restores all defaults',as
  await expect(rate).toHaveValue('1.25');
  await page.getByLabel('Currency',{exact:true}).selectOption('USD');
  await page.getByLabel('Appearance',{exact:true}).selectOption('dark');
- await settings(page).getByRole('button',{name:'Purple',exact:true}).click();
  await page.getByLabel('Table density',{exact:true}).selectOption('compact');
  await page.getByLabel('Show rating bars',{exact:true}).uncheck();
  await page.getByLabel('Motion',{exact:true}).selectOption('reduced');
  await settings(page).getByRole('button',{name:'Reset preferences',exact:true}).click();
  await expect(page.getByLabel('Appearance',{exact:true})).toHaveValue('system');
- await expect(settings(page).getByRole('button',{name:'Rust',exact:true})).toHaveAttribute('aria-pressed','true');
  await expect(page.getByLabel('Table density',{exact:true})).toHaveValue('comfortable');
  await expect(page.getByLabel('Show rating bars',{exact:true})).toBeChecked();
  await expect(page.getByLabel('Motion',{exact:true})).toHaveValue('system');

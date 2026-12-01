@@ -4,20 +4,17 @@ import "./preferences.css";
 import { shortcutGroups } from "./KeyboardShortcuts";
 
 export type Appearance = "system" | "light" | "dark";
-export type Accent = "rust" | "blue" | "green" | "purple" | "red" | "slate";
 export type Motion = "system" | "reduced";
 export type Density = "comfortable" | "compact";
 
 export interface PreferencesProps {
   appearance: Appearance;
-  accent: Accent;
   motion: Motion;
   density: Density;
   showRatingBars: boolean;
   currency: string;
   rate: number;
   onAppearanceChange: (value: Appearance) => void;
-  onAccentChange: (value: Accent) => void;
   onMotionChange: (value: Motion) => void;
   onDensityChange: (value: Density) => void;
   onShowRatingBarsChange: (value: boolean) => void;
@@ -28,15 +25,6 @@ export interface PreferencesProps {
   onShowKeybindBarChange: (value: boolean) => void;
   onShowShortcuts: () => void;
 }
-
-const accents: { value: Accent; label: string }[] = [
-  { value: "rust", label: "Rust" },
-  { value: "blue", label: "Blue" },
-  { value: "green", label: "Green" },
-  { value: "purple", label: "Purple" },
-  { value: "red", label: "Red" },
-  { value: "slate", label: "Slate" },
-];
 
 export function Preferences(props: PreferencesProps) {
   const id = useId();
@@ -64,15 +52,6 @@ export function Preferences(props: PreferencesProps) {
           <option value="system">System</option><option value="light">Light</option><option value="dark">Dark</option>
         </Select>
       </label>
-      <div className="preference-colors" role="group" aria-label="Accent color">
-        {accents.map(({ value, label }) => <button key={value} type="button"
-          className="preference-swatch" data-color={value} aria-label={label}
-          aria-pressed={props.accent === value} title={label}
-          onClick={() => props.onAccentChange(value)}>
-          <span className="preference-swatch-dot" aria-hidden="true">{props.accent === value && <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"><path d="m3 8 3 3 7-7" /></svg>}</span>
-          <span>{label}</span>
-        </button>)}
-      </div>
       <label className="preference-row">Motion
         <Select aria-label="Motion" value={props.motion} onChange={(event) => props.onMotionChange(event.target.value as Motion)}>
           <option value="system">System</option><option value="reduced">Reduced</option>
