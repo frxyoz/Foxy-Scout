@@ -5,9 +5,19 @@ Foxy Scout reads FM24, FM26 and FM27 saves on macOS, Windows and Linux. It detec
 
 ## Screenshots
 
-![Player scouting](assets/screenshot-players.png)
+**Player scouting** — browse ability, potential, positions and transfer values in the light theme.
 
-![Staff scouting](assets/screenshot-staff.png)
+![Current player scouting workspace in the light theme, with populated results and search filters](assets/screenshot-players.png)
+
+**Player reports** — inspect attributes, positional familiarity, role ratings and contract details.
+
+![Player report showing attribute groups, a position map and role ratings](assets/screenshot-report.png)
+
+**Staff scouting** — review coaching, scouting and medical attributes in the dark theme.
+
+![Current staff scouting workspace in the dark theme, with populated staff results and role filters](assets/screenshot-staff.png)
+
+All screenshots use fictional demo data. Refresh them from the current interface with `node scripts/capture_readme.mjs` after installing dependencies and Playwright Chromium (`npx playwright install chromium`).
 
 ## Features
 
