@@ -1,10 +1,13 @@
-Foxy Scout v2.2.0 adds automatic save-edition detection and desktop builds for Windows and Linux.
+Foxy Scout v2.2.1 fixes FM24 professional-contract status and missing player names, with scouting and wage-display improvements.
 
-- Detects FM24, FM26 and FM27 from metadata inside the save, including imported careers. No edition selector is needed.
-- Keeps the existing Rust FM24 reader and bundles fmsave 0.15.0 for FM26/27. Installed apps need no separate Python installation.
-- Searches the default save folders for all three editions, including Windows Documents, macOS Application Support and Linux Steam/Proton folders. Custom folders remain available.
-- Shows the detected edition beside the save date. Unsupported or unreadable layouts produce an error; reader notes appear in the app.
-- Removes redundant header labels and promotional About text.
+- Reads the status of secondary contract records to distinguish unsigned offers from agreed future professional terms. Agreements with any club count, including future agreements for unregistered players.
+- Uses the save date, contract ownership, record counts and structural checks to avoid counting expired or unrelated terms. Unsupported or inconsistent records remain Unknown.
+- The youth-prospect preset includes No or unknown. Strict No remains available, and contract-status columns display Yes, No or Unknown explicitly.
+- Fixes missing names when a player references the final entry of an FM24 name table.
+- Refreshes cached saves automatically to apply the corrected decoding.
+- Includes the My club search, weekly wage displays, and scouting-interface refinements since v2.2.0.
+
+FM24 contract states were validated against in-game Contract pages and a full local-save replay. Filtering, sorting and CSV export were checked together; current wages, contract dates and release clauses were preserved.
 
 ## Downloads
 
@@ -14,7 +17,7 @@ Foxy Scout v2.2.0 adds automatic save-edition detection and desktop builds for W
 
 ## Save coverage
 
-FM24 was checked against a local career save. FM26 and FM27 were tested with fictional binary save fixtures and the bundled reader; real FM26/27 career saves were unavailable for this release. Build coverage follows fmsave 0.15.0. Some staff fields, listing flags, future professional contracts and nationality labels remain unknown on newer formats. Nationalities without a name mapping appear as database IDs. Unknown values are excluded from numeric comparisons and contract-status searches.
+FM24 was checked against a local career save. FM26 and FM27 were tested with fictional binary save fixtures and the bundled reader; real FM26/27 career saves were unavailable for this release. Build coverage follows fmsave 0.15.0. Some staff fields, listing flags, future professional contracts and nationality labels remain unknown on newer formats. Nationalities without a name mapping appear as database IDs. Unknown values are excluded from numeric comparisons and strict Yes/No contract filters. The youth preset explicitly includes No or unknown; choose No to require a decoded unsigned status.
 
 Stored amounts remain normalized USD using Foxy Scout's version-specific conversion model. Values and role projections remain estimates. Save files are read only.
 

@@ -273,7 +273,9 @@ test('built-in youth search applies immediately, survives reload, and remains im
  await setup(page,data);
  const panel=await openSaved(page);
  await panel.getByLabel('Saved searches',{exact:true}).selectOption('builtin-youth-before-pro');
- await expect(rows(page)).toHaveCount(2);
+ await expect(rows(page)).toHaveCount(3);
+ await expect(rows(page).filter({hasText:'Unknown Terms'}).getByRole('cell',{name:'Unknown',exact:true})).toBeVisible();
+ await expect(page.getByRole('button',{name:'Remove filter: Professional contract signed is No or unknown',exact:true})).toBeVisible();
  await expect(rows(page).first()).toHaveAttribute('aria-label','Open Younger Prospect');
  for(const name of ['Update search','Rename search','Delete search'])await expect(panel.getByRole('button',{name,exact:true})).toBeDisabled();
  await panel.getByLabel('Search name',{exact:true}).fill('My youth search');
@@ -282,7 +284,7 @@ test('built-in youth search applies immediately, survives reload, and remains im
  await page.screenshot({path:'test-results/youth-search.png',fullPage:true});
  await page.reload();await page.getByRole('button',{name:'Load save',exact:true}).click();
  await saved(page).getByLabel('Saved searches',{exact:true}).selectOption('builtin-youth-before-pro');
- await expect(rows(page)).toHaveCount(2);
+ await expect(rows(page)).toHaveCount(3);
  await page.getByRole('button',{name:'Staff',exact:true}).click();
  await expect(saved(page).getByRole('option',{name:'Youth prospects before professional terms',exact:true})).toHaveCount(0);
 });

@@ -112,8 +112,18 @@ pub fn build_name_tables_ex(data: &[u8]) -> (NameMap, NameMap, NameMap) {
         let mut j = b.0;
         while j < b.1 + 200 {
             if let Some((s, id, next)) = entry(data, j, n) {
+                // The scanner normally uses the next row's id as this row's
+                // one-based lookup key. At a table boundary that word is instead
+                // the next table's count, followed by row id 0 and its string.
+                let table_end = u32_at(data, next) == Some(0)
+                    && entry(data, next + 4, n).is_some_and(|(_, next_id, _)| next_id == 1);
+                let lookup_id = if table_end {
+                    j.checked_sub(4).and_then(|p| u32_at(data, p))
+                        .filter(|id| *id < 1_000_000).and_then(|id| id.checked_add(1))
+                        .unwrap_or(id)
+                } else { id };
                 if k >= split {
-                    if !in_common && max > 50000 && (id as f64) < max as f64 * 0.3 {
+                    if !table_end && !in_common && max > 50000 && (id as f64) < max as f64 * 0.3 {
                         in_common = true
                     }
                     max = max.max(id)
@@ -126,7 +136,7 @@ pub fn build_name_tables_ex(data: &[u8]) -> (NameMap, NameMap, NameMap) {
                     } else {
                         &mut sur
                     };
-                    target.entry(id).or_insert(s);
+                    target.entry(lookup_id).or_insert(s);
                 }
                 j = next
             } else {
@@ -154,6 +164,33 @@ mod regression_tests {
         d.extend(name.as_bytes());
         d.extend(id.to_le_bytes());
         d
+    }
+    #[test]
+    fn final_names_before_table_counts_resolve_under_their_own_ids() {
+        // FM tables contain a count, then (zero-based id, string) rows.
+        // The word after the final string belongs to the next table.
+        let mut tables = Vec::new();
+        for (count, ids, last_name) in [
+            (247869u32, (0..80).chain(247840..247869).collect::<Vec<_>>(), "Michal"),
+            (544505, (0..80).chain(544480..544505).collect(), "Weiss"),
+            (81, (0..81).collect(), "Common"),
+        ] {
+            tables.extend(count.to_le_bytes());
+            for id in ids {
+                let name = if id == count - 1 { last_name } else { "Example" };
+                tables.extend(id.to_le_bytes());
+                tables.extend((name.len() as u32).to_le_bytes());
+                tables.extend(name.as_bytes());
+            }
+        }
+        let size = tables.len() * 4;
+        let mut data = vec![254; size / 2];
+        data.extend(tables);
+        data.resize(size, 254);
+        let (first, surnames, common) = build_name_tables_ex(&data);
+        assert_eq!(first.get(&247869).map(String::as_str), Some("Michal"));
+        assert_eq!(surnames.get(&544505).map(String::as_str), Some("Weiss"));
+        assert_eq!(common.get(&1).map(String::as_str), Some("Example"));
     }
     #[test]
     fn punctuation_and_empty_rows_preserve_nearby_regen_names() {

@@ -24,7 +24,7 @@ export function youthSearch(currency: string, rate: number): Entry {
   return { id: "builtin-youth-before-pro", name: "Youth prospects before professional terms", builtIn: true,
     configuration: { mode: "Players", filters: { ...structuredClone(defaults), age: [15, 16], pa: [150, 200], sort: "PA",
       columnRules: [{ column: "ContractType", operator: "eq", value: "Youth" },
-        { column: "ProfessionalContractSigned", operator: "boolean", value: "false" }] },
+        { column: "ProfessionalContractSigned", operator: "boolean", value: "false_or_unknown" }] },
       sort: { key: "PA", asc: false }, group: "Overview", columns: [...overview], currency, rate } };
 }
 export function myClubSearch(currency: string, rate: number): Entry {

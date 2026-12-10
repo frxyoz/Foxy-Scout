@@ -491,6 +491,8 @@ function DataTable({
                         {r.LoanListed === true && <span className="listing-badge loan-listed" role="img" title="Loan listed" aria-label="Loan listed">Loa</span>}
                         <span className="player-name-text">{text(r.Name)}</span>
                       </span>
+                    ) : k === "ProfessionalContractSigned" ? (
+                      r[k] == null ? "Unknown" : r[k] ? "Yes" : "No"
                     ) : isMoney(k) ? (
                       <MoneyCell value={r[k]} factor={factor} symbol={symbol} />
                     ) : max ? (

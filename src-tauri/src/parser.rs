@@ -839,7 +839,7 @@ pub fn parse_save_file(path: &Path) -> Result<ParseResult, String> {
     let boundaries = find_object_boundaries(&data);
     let mut players = extract_attribute_records(&data, &boundaries);
     resolve_player_names(&data, &mut players, &first, &sur, &common, year);
-    crate::contracts::extract_contracts_v2(&data, &mut players, version, year);
+    crate::contracts::extract_contracts_at_date(&data, &mut players, version, date);
     let contract_hits = players
         .iter()
         .filter(|r| !r["contract_offset"].is_null() || r["contract_type"] == "None")

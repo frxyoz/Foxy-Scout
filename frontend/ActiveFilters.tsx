@@ -30,7 +30,7 @@ export function ActiveFilters({mode,players,staff,currency,onPlayerChange,onStaf
  }
  const rules=mode==='Players'?players.columnRules:staff.columnRules;
  const operators:Record<string,string>={gte:'≥',lte:'≤',gt:'>',lt:'<',number_eq:'=',number_ne:'≠',eq:'equals',ne:'does not equal',not_contains:'does not contain',starts:'starts with',ends:'ends with',empty:'is missing',present:'is available',boolean:'is'};
- rules.forEach((rule,index)=>chips.push({id:`condition-${index}`,label:`${columnLabel(rule.column)} ${operators[rule.operator]||rule.operator} ${['empty','present'].includes(rule.operator)?'':rule.value}`.trim(),remove:()=>{
+ rules.forEach((rule,index)=>chips.push({id:`condition-${index}`,label:`${columnLabel(rule.column)} ${operators[rule.operator]||rule.operator} ${['empty','present'].includes(rule.operator)?'':rule.value === 'false_or_unknown' ? 'No or unknown' : rule.value}`.trim(),remove:()=>{
   if(mode==='Players')onPlayerChange(f=>({...f,columnRules:f.columnRules.filter((_,i)=>i!==index)}));
   else onStaffChange(f=>({...f,columnRules:f.columnRules.filter((_,i)=>i!==index)}));
  }}));

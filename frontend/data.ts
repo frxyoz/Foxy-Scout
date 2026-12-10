@@ -476,6 +476,9 @@ export function matchesColumnRules(row: Row, rules: ColumnRule[], factor: number
     const missing = raw == null || raw === "";
     if (rule.operator === "empty") return missing;
     if (rule.operator === "present") return !missing;
+    // Broader scouting searches can explicitly include unknown boolean values.
+    // Strict Yes/No conditions still require a decoded boolean below.
+    if (rule.operator === "boolean" && rule.value === "false_or_unknown") return raw === false || raw == null;
     if (missing) return false;
     const value = rule.value.trim();
     if (["gt", "gte", "lt", "lte", "number_eq", "number_ne"].includes(rule.operator)) {

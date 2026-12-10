@@ -21,6 +21,15 @@ describe("column search", () => {
     expect(ruleError(rule("CA", "gte", ""))).toBeTruthy();
     expect(ruleError(rule("CA", "gte", "NaN"))).toBeTruthy();
   });
+  it("includes unknown booleans only when explicitly requested", () => {
+    for (const raw of [false, null, undefined]) {
+      expect(matchesColumnRules({ ProfessionalContractSigned: raw }, [rule("ProfessionalContractSigned", "boolean", "false_or_unknown")], 1)).toBe(true);
+    }
+    for (const raw of [true, 0, "false", ""]) {
+      expect(matchesColumnRules({ ProfessionalContractSigned: raw }, [rule("ProfessionalContractSigned", "boolean", "false_or_unknown")], 1)).toBe(false);
+    }
+    expect(matchesColumnRules({ ProfessionalContractSigned: null }, [rule("ProfessionalContractSigned", "boolean", "false")], 1)).toBe(false);
+  });
   it("matches dates chronologically and excludes non-date contract statuses", () => {
     expect(matchesColumnRules({ Contract: "31/12/2031" }, [rule("Contract", "before", "2032-01-01")], 1)).toBe(true);
     expect(matchesColumnRules({ Contract: "01/01/2032" }, [rule("Contract", "after", "2031-12-31")], 1)).toBe(true);

@@ -58,12 +58,13 @@ export function ColumnFilters({ columns, rules, onChange, currency }: {
           </label>
           {needsValue && <label>{isMoney(rule.column) ? `Value (${currency}, full amount)` : "Value"}
             {rule.operator === "boolean" ? <Select aria-label={`Condition ${index + 1} value`} value={rule.value} aria-invalid={!!error} aria-describedby={error ? errorId : undefined} onChange={e => update(index, { value: e.target.value })}>
-              <option value="true">Yes</option><option value="false">No</option>
+              <option value="true">Yes</option><option value="false">No</option><option value="false_or_unknown">No or unknown</option>
             </Select> : <input aria-label={`Condition ${index + 1} value`} aria-invalid={!!error} aria-describedby={error ? errorId : undefined}
               type={["before", "after"].includes(rule.operator) ? "date" : column?.kind === "number" ? "number" : "text"} step="any"
               placeholder={column?.kind === "number" ? "Enter a number…" : "Enter text…"}
               value={rule.value} onChange={e => update(index, { value: e.target.value })} />}
           </label>}
+          {rule.column === "ProfessionalContractSigned" && <p className="filter-hint">Includes current professional contracts and agreed future professional terms with any club. Unknown means the save reader could not determine the status.</p>}
           {error && <p id={errorId} className="filter-error" role="alert">{error}</p>}
           <button type="button" className="text-button" aria-label={`Remove condition ${index + 1}`} onClick={() => onChange(rules.filter((_, i) => i !== index))}>Remove condition</button>
         </fieldset>;

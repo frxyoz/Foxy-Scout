@@ -187,7 +187,7 @@ describe("display currency and CSV", () => {
 });
 
 describe("recruitment searches", () => {
-  it("matches only confirmed youth terms without a signed professional contract", async () => {
+  it("includes unknown professional terms without treating them as confirmed unsigned", async () => {
     const { youthSearch } = await import("./SavedSearches");
     const preset = youthSearch("EUR", 1.2).configuration;
     if (preset.mode !== "Players") throw new Error("Expected player preset");
@@ -197,10 +197,10 @@ describe("recruitment searches", () => {
       { ...youth, UID: 3, Age: 17 }, { ...youth, UID: 4, PA: 149 },
       { ...youth, UID: 5, ContractType: "Full-time" },
       { ...youth, UID: 6, ProfessionalContractSigned: true },
-      { ...youth, UID: 7, ProfessionalContractSigned: null },
+      { ...youth, UID: 7, Name: "Unreadable Prospect", CA: 100, PA: 195, ProfessionalContractSigned: null },
       { ...youth, UID: 8, ContractType: null },
     ];
-    expect(filterPlayers(input, preset.filters, "2031-08-17", 1).map(row => row.UID)).toEqual([2, 1]);
+    expect(filterPlayers(input, preset.filters, "2031-08-17", 1).map(row => row.UID)).toEqual([7, 2, 1]);
   });
   it("keeps current jobs distinct from preferences and excludes unknown ratings", async () => {
     const { matchesStaffRoles, searchColumns } = await import("./data");

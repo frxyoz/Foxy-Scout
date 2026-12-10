@@ -178,7 +178,173 @@ pub fn read_contract(data: &[u8], anchor: usize, hi: usize, fm_version: i32) -> 
     }
     out
 }
-pub fn extract_contracts_v2(data: &[u8], records: &mut [Value], fm_version: i32, _game_year: i32) {
+// Secondary terms are a counted list of proposals and agreements, not another
+// signed-employment header. The state precedes the terms by 18 bytes. In-game
+// FM24 witnesses distinguish state 1 (unsigned renewal) from state 2 (agreed
+// future professional terms); competing-club proposals use state 3. The Mathias Schrempf witness
+// confirms state 4 also carries no agreed professional contract.
+#[derive(Debug)]
+struct SecondaryTerms {
+    start: usize,
+    end: usize,
+    state: u8,
+    kind: u8,
+    selector: u32,
+    expires: Option<NaiveDate>,
+}
+fn contract_date(data: &[u8], at: usize) -> Option<NaiveDate> {
+    let day = u16_at(data, at)? & 511;
+    let year = u16_at(data, at + 2)?;
+    if !(1990..=2200).contains(&year) { return None; }
+    let date = NaiveDate::from_ymd_opt(year as i32, 1, 1)?
+        .checked_add_signed(Duration::days(day as i64 - 1))?;
+    ((1..=366).contains(&day) && date.year() == year as i32).then_some(date)
+}
+fn registration_tag(data: &[u8], anchor: usize, hi: usize) -> Option<usize> {
+    if anchor + 44 > hi || data.get(anchor + 1..anchor + 6)? != [3, 4, 0, 0, 0]
+        || data.get(anchor + 12..anchor + 14)? != [0, 0] { return None; }
+    let events = u32_at(data, anchor + 40)? as usize;
+    if events > 400 { return None; }
+    let tag = anchor + 64 + events * 29;
+    if tag + 24 > hi || data.get(tag..tag + 4)? != [1, 0, 108, 7]
+        || data.get(tag + 21..tag + 24)? != [1, 0, 0]
+        || (0..events).any(|i| data.get(anchor + 44 + i * 29) != Some(&7)) {
+        return None;
+    }
+    Some(tag)
+}
+fn secondary_terms(data: &[u8], marker: usize, lo: usize, hi: usize) -> Option<SecondaryTerms> {
+    let start = marker.checked_sub(35)?;
+    if start < lo || marker + 12 > hi
+        || data.get(marker..marker + 11)? != [255, 255, 255, 255, 255, 255, 255, 255, 0, 0, 0]
+        || !(1..=5).contains(data.get(start)?)
+        || data.get(start + 16..start + 18)? != [0, 0] { return None; }
+    let clauses = *data.get(marker + 11)? as usize;
+    if clauses > 64 { return None; }
+    let mut cursor = marker + 12 + clauses * 8;
+    if cursor > hi || (0..clauses).any(|i| u16_at(data, marker + 18 + i * 8).is_none_or(|k| k > 0x3f)) {
+        return None;
+    }
+    // Walk competition bonuses, award bonuses and their trailer to locate the
+    // tail exactly. Searching for its byte signature alone can match a clause.
+    let competitions = *data.get(cursor)? as usize;
+    cursor += 1;
+    if competitions > 64 || cursor + competitions * 31 > hi { return None; }
+    for _ in 0..competitions {
+        if data.get(cursor..cursor + 6)? != [1, 0, 1, 0, 108, 7] { return None; }
+        cursor += 31;
+    }
+    let awards = *data.get(cursor)?;
+    cursor += 1;
+    match awards {
+        0 => (),
+        1 => {
+            let count = u32_at(data, cursor)? as usize;
+            cursor += 4;
+            if count > 64 || cursor + count * 15 > hi { return None; }
+            for _ in 0..count {
+                if data.get(cursor..cursor + 2)? != [1, 0] { return None; }
+                cursor += 15;
+            }
+        }
+        _ => return None,
+    }
+    if cursor + 3 > hi || data.get(cursor..cursor + 3)? != [0, 0, 0] { return None; }
+    let anchor = cursor + 3;
+    let tag = registration_tag(data, anchor, hi)?;
+    let selector = u32_at(data, tag + 5)?;
+    // The item prefix holds an offer reference, not the registration team.
+    if selector == 0 || u32_at(data, tag + 9)? == u32::MAX { return None; }
+    let starts = contract_date(data, tag - 19)?;
+    let expires = if u16_at(data, anchor + 26) == Some(2) && u16_at(data, anchor + 28) == Some(1900) {
+        None
+    } else { Some(contract_date(data, anchor + 26)?) };
+    if expires.is_some_and(|end| starts > end) { return None; }
+    Some(SecondaryTerms { start, end: tag + 24, state: data[start], kind: data[start + 18], selector, expires })
+}
+fn secondary_list(data: &[u8], lo: usize, hi: usize) -> Vec<SecondaryTerms> {
+    if lo >= hi { return Vec::new(); }
+    data[lo..hi].windows(11).enumerate()
+        .filter_map(|(i, bytes)| (bytes == [255, 255, 255, 255, 255, 255, 255, 255, 0, 0, 0])
+            .then(|| secondary_terms(data, lo + i, lo, hi)).flatten())
+        .collect()
+}
+fn agreed_professional(terms: &SecondaryTerms, today: NaiveDate) -> Option<bool> {
+    match terms.state {
+        1 | 3 | 4 => Some(false),
+        2 if terms.expires.is_some_and(|end| end < today) => Some(false),
+        2 => match terms.kind { 0 | 1 => Some(true), 2..=4 => Some(false), _ => None },
+        _ => None,
+    }
+}
+fn short_registration_tag(data: &[u8], anchor: usize, hi: usize, owner: u32) -> Option<usize> {
+    if anchor + 32 > hi || data.get(anchor..anchor + 6)? != [255, 3, 0, 0, 0, 0] { return None; }
+    let events = u32_at(data, anchor + 28)? as usize;
+    if events > 400 { return None; }
+    let tag = anchor + 52 + events * 29;
+    if tag + 24 > hi || data.get(tag..tag + 4)? != [1, 0, 108, 7]
+        || u32_at(data, tag + 5)? != owner
+        || data.get(tag + 21..tag + 24)? != [1, 0, 0]
+        || (0..events).any(|i| data.get(anchor + 32 + i * 29) != Some(&7)) {
+        return None;
+    }
+    contract_date(data, tag - 19)?;
+    Some(tag)
+}
+fn proposal_vector(data: &[u8], tag: usize, hi: usize, owner: u32) -> Option<(usize, usize)> {
+    if tag + 30 > hi { return None; }
+    if data.get(tag + 24..tag + 28)? == [255; 4] {
+        return Some((data[tag + 28] as usize, tag + 30));
+    }
+    // Extra registration links have the same owner but a shortened tail. They
+    // are affiliations, not extra proposals. Their list delimiter is two FFs.
+    if let Some(linked) = short_registration_tag(data, tag + 24, hi, owner) {
+        if linked + 28 > hi || data.get(linked + 24..linked + 26)? != [255, 255] { return None; }
+        return Some((data[linked + 26] as usize, linked + 28));
+    }
+    // Another FM24 affiliation wrapper has an explicit fixed prefix and a
+    // 150-byte body, followed by the same owned registration. It ends in three
+    // FF delimiter bytes. Do not accept variable or unrecognized wrappers.
+    let block = tag + 24;
+    let linked = block + 150;
+    if linked + 29 > hi
+        || data.get(block..block + 11)? != [1, 0, 0, 3, 240, 99, 1, 0, 108, 7, 1]
+        || u32_at(data, tag + 150)? != 0
+        || data.get(linked..linked + 4)? != [1, 0, 108, 7]
+        || u32_at(data, linked + 5)? != owner
+        || data.get(linked + 21..linked + 27)? != [1, 0, 0, 255, 255, 255] { return None; }
+    contract_date(data, linked - 19)?;
+    Some((data[linked + 27] as usize, linked + 29))
+}
+fn professional_status(data: &[u8], anchor: usize, kind: u8, hi: usize, today: NaiveDate) -> Option<bool> {
+    let current_live = contract_date(data, anchor + 26).is_some_and(|end| end >= today)
+        || (u16_at(data, anchor + 26) == Some(2) && u16_at(data, anchor + 28) == Some(1900));
+    if kind <= 1 && current_live { return Some(true); }
+    let tag = registration_tag(data, anchor, hi)?;
+    let selector = u32_at(data, tag + 5)?;
+    if selector == 0 { return None; }
+    // This count is one byte. With an empty list the following byte belongs to
+    // the next field and is commonly nonzero, so reading a u16 invents entries.
+    let (count, start) = proposal_vector(data, tag, hi, selector)?;
+    let terms = secondary_list(data, start, hi);
+    if terms.len() != count || (count > 0 && terms[0].start != start)
+        || terms.iter().any(|entry| entry.selector != selector)
+        || terms.windows(2).any(|pair| pair[0].end > pair[1].start) { return None; }
+    let mut known = true;
+    for entry in &terms {
+        match agreed_professional(entry, today) {
+            Some(true) => return Some(true),
+            Some(false) => (),
+            None => known = false,
+        }
+    }
+    known.then_some(false)
+}
+pub fn extract_contracts_v2(data: &[u8], records: &mut [Value], fm_version: i32, game_year: i32) {
+    let date = NaiveDate::from_ymd_opt(game_year, 1, 1).expect("valid game year");
+    extract_contracts_at_date(data, records, fm_version, date);
+}
+pub fn extract_contracts_at_date(data: &[u8], records: &mut [Value], fm_version: i32, today: NaiveDate) {
     let size = if fm_version >= 26 { 106 } else { 105 };
     let club_off = if fm_version >= 26 { 16 } else { 15 };
     let mut offsets: Vec<usize> = records
@@ -192,11 +358,10 @@ pub fn extract_contracts_v2(data: &[u8], records: &mut [Value], fm_version: i32,
         if off + size >= data.len() {
             continue;
         }
-        if u32_at(data, off + club_off) == Some(u32::MAX) {
+        let unregistered = u32_at(data, off + club_off) == Some(u32::MAX);
+        if unregistered {
             rec["contract_type"] = json!("None");
             rec["contract_terms"] = json!("None");
-            rec["professional_contract_signed"] = json!(false);
-            continue;
         }
         let j = offsets.partition_point(|v| *v <= off);
         let next = offsets.get(j).copied().unwrap_or(off + 4000);
@@ -207,8 +372,8 @@ pub fn extract_contracts_v2(data: &[u8], records: &mut [Value], fm_version: i32,
         }
         if let Some(anchor) = find_anchor(data, lo, hi) {
             let out = read_contract(data, anchor, hi, fm_version);
-            for (k, v) in out.as_object().unwrap() {
-                rec[k] = v.clone()
+            if !unregistered {
+                for (k, v) in out.as_object().unwrap() { rec[k] = v.clone() }
             }
             let clause_hi = rec["obj_end"]
                 .as_u64()
@@ -216,28 +381,28 @@ pub fn extract_contracts_v2(data: &[u8], records: &mut [Value], fm_version: i32,
                 .map(|v| v as usize)
                 .unwrap_or(hi)
                 .min(hi);
-            rec["release_clauses"] = json!(read_release_clauses(
-                data, anchor, lo, clause_hi, fm_version
-            ));
-            if fm_version == 24 {
+            if !unregistered {
+                rec["release_clauses"] = json!(read_release_clauses(data, anchor, lo, clause_hi, fm_version));
+            }
+            if fm_version == 24 && unregistered {
+                // An unregistered player can already have agreed a future deal.
+                // Positive evidence from an owned, well-formed agreement is enough;
+                // an unreadable contract-shaped block must never become false.
+                if let Some(tag) = registration_tag(data, anchor, clause_hi) {
+                    let owner = u32_at(data, tag + 5);
+                    if secondary_list(data, lo, clause_hi).iter().any(|entry|
+                        Some(entry.selector) == owner && agreed_professional(entry, today) == Some(true)) {
+                        rec["professional_contract_signed"] = json!(true);
+                    }
+                }
+            } else if fm_version == 24 {
                 if let Some(kind) = terms_type(data, anchor, lo, clause_hi) {
                     rec["contract_terms"] = json!(terms_label(kind));
-                    let mut professional = kind <= 1;
-                    let mut known = true;
-                    let mut cursor = anchor + 44;
-                    // A youth can already have signed future professional terms.
-                    // Stay inside this person's structural object when checking them.
-                    while let Some(next_anchor) = find_anchor(data, cursor, clause_hi) {
-                        match terms_type(data, next_anchor, cursor, clause_hi) {
-                            Some(next_kind) => professional |= next_kind <= 1,
-                            None => known = false,
-                        }
-                        cursor = next_anchor + 44;
-                    }
-                    rec["professional_contract_signed"] = if professional { json!(true) }
-                        else if known { json!(false) } else { Value::Null };
+                    rec["professional_contract_signed"] = json!(professional_status(data, anchor, kind, clause_hi, today));
                 }
             }
+        } else if unregistered {
+            rec["professional_contract_signed"] = json!(false);
         }
     }
 }
@@ -252,31 +417,180 @@ mod tests {
         data[anchor + 26..anchor + 28].copy_from_slice(&182u16.to_le_bytes());
         data[anchor + 28..anchor + 30].copy_from_slice(&2035u16.to_le_bytes());
     }
-    #[test]
-    fn youth_terms_distinguish_future_professional_signatures_and_unknowns() {
-        let mut data = vec![0; 650];
-        data[15..19].copy_from_slice(&1u32.to_le_bytes());
+    fn registration_fixture(data: &mut [u8], anchor: usize, selector: u32, team: u32) -> usize {
+        let tag = anchor + 64;
+        data[tag - 19..tag - 17].copy_from_slice(&194u16.to_le_bytes());
+        data[tag - 17..tag - 15].copy_from_slice(&2034u16.to_le_bytes());
+        data[tag..tag + 4].copy_from_slice(&[1, 0, 108, 7]);
+        data[tag + 5..tag + 9].copy_from_slice(&selector.to_le_bytes());
+        data[tag + 9..tag + 13].copy_from_slice(&team.to_le_bytes());
+        data[tag + 17..tag + 21].copy_from_slice(&55u32.to_le_bytes());
+        data[tag + 21..tag + 24].copy_from_slice(&[1, 0, 0]);
+        tag
+    }
+    fn youth_fixture() -> (Vec<u8>, Vec<Value>, usize) {
+        let mut data = vec![0; 1000];
+        data[15..19].copy_from_slice(&7u32.to_le_bytes());
         terms_fixture(&mut data, 200, 3);
-        let record = || json!({"offset":0,"obj_end":640});
-        let mut records = vec![record()];
-        extract_contracts_v2(&data, &mut records, 24, 2031);
+        let tag = registration_fixture(&mut data, 200, 42, 7);
+        data[tag + 24..tag + 28].fill(255);
+        let records = vec![json!({"offset":0,"obj_end":950})];
+        (data, records, tag + 30)
+    }
+    fn secondary_fixture(data: &mut [u8], start: usize, state: u8, kind: u8, team: u32) -> usize {
+        data[start] = state;
+        data[start + 1] = u8::from(state == 2);
+        data[start + 2..start + 6].copy_from_slice(&team.to_le_bytes());
+        data[start + 6..start + 10].copy_from_slice(&(-9_999_999i32).to_le_bytes());
+        data[start + 18] = kind;
+        let marker = start + 35;
+        data[marker..marker + 8].fill(255);
+        data[marker + 11] = 2;
+        for (index, code) in [0x20u16, 0x26].iter().enumerate() {
+            let p = marker + 12 + index * 8;
+            data[p..p + 4].copy_from_slice(&150u32.to_le_bytes());
+            data[p + 4..p + 6].fill(255);
+            data[p + 6..p + 8].copy_from_slice(&code.to_le_bytes());
+        }
+        let anchor = marker + 12 + 16 + 5;
+        data[anchor..anchor + 6].copy_from_slice(&[255, 3, 4, 0, 0, 0]);
+        data[anchor + 26..anchor + 28].copy_from_slice(&181u16.to_le_bytes());
+        data[anchor + 28..anchor + 30].copy_from_slice(&2037u16.to_le_bytes());
+        let tag = registration_fixture(data, anchor, 42, if team == u32::MAX { 7 } else { team });
+        tag + 24
+    }
+    #[test]
+    fn youth_terms_distinguish_unsigned_proposals_and_agreed_professional_terms() {
+        let (mut data, mut records, start) = youth_fixture();
+        data[start - 2..start].copy_from_slice(&1u16.to_le_bytes());
+        secondary_fixture(&mut data, start, 1, 1, u32::MAX);
+        extract_contracts_v2(&data, &mut records, 24, 2034);
         assert_eq!(records[0]["contract_terms"], "Youth");
         assert_eq!(records[0]["professional_contract_signed"], false);
-        terms_fixture(&mut data, 400, 1);
-        extract_contracts_v2(&data, &mut records, 24, 2031);
-        assert_eq!(records[0]["contract_terms"], "Youth");
+        // The same professional terms are signed only after the saved state changes.
+        data[start] = 2;
+        data[start + 1] = 1;
+        extract_contracts_v2(&data, &mut records, 24, 2034);
         assert_eq!(records[0]["professional_contract_signed"], true);
-        data[364] = 0; // A second contract block with unreadable terms is unknown.
-        extract_contracts_v2(&data, &mut records, 24, 2031);
-        assert!(records[0]["professional_contract_signed"].is_null());
-        // Another person's contract must not exclude this youth.
-        records[0]["obj_end"] = json!(350);
-        extract_contracts_v2(&data, &mut records, 24, 2031);
+        data[start] = 3; // Another club's unsigned proposal is not an agreement.
+        extract_contracts_v2(&data, &mut records, 24, 2034);
         assert_eq!(records[0]["professional_contract_signed"], false);
-        data[164] = 0; // Unreadable terms, despite a valid expiry date.
-        extract_contracts_v2(&data, &mut records, 24, 2031);
-        assert!(records[0]["contract_terms"].is_null());
+    }
+    #[test]
+    fn youth_terms_require_complete_owned_vectors_and_supported_states() {
+        let (mut data, mut records, start) = youth_fixture();
+        extract_contracts_v2(&data, &mut records, 24, 2034);
+        assert_eq!(records[0]["professional_contract_signed"], false);
+        data[start - 2..start].copy_from_slice(&1u16.to_le_bytes());
+        let end = secondary_fixture(&mut data, start, 2, 1, 99);
+        extract_contracts_v2(&data, &mut records, 24, 2034);
+        assert_eq!(records[0]["professional_contract_signed"], true);
+        data[start] = 4;
+        extract_contracts_v2(&data, &mut records, 24, 2034);
+        assert_eq!(records[0]["professional_contract_signed"], false);
+        data[start] = 5; // A future, unsupported state must remain unknown.
+        extract_contracts_v2(&data, &mut records, 24, 2034);
         assert!(records[0]["professional_contract_signed"].is_null());
+        data[start] = 2;
+        data[end - 19..end - 15].copy_from_slice(&999u32.to_le_bytes());
+        extract_contracts_v2(&data, &mut records, 24, 2034);
+        assert!(records[0]["professional_contract_signed"].is_null());
+        data[end - 19..end - 15].copy_from_slice(&42u32.to_le_bytes());
+        data[start - 2..start].copy_from_slice(&2u16.to_le_bytes());
+        extract_contracts_v2(&data, &mut records, 24, 2034);
+        assert!(records[0]["professional_contract_signed"].is_null());
+        data[start - 2..start].copy_from_slice(&1u16.to_le_bytes());
+        records[0]["obj_end"] = json!(end - 1);
+        extract_contracts_v2(&data, &mut records, 24, 2034);
+        assert!(records[0]["professional_contract_signed"].is_null());
+    }
+    #[test]
+    fn secondary_terms_walk_bonus_lists_and_contract_events() {
+        let (mut data, mut records, start) = youth_fixture();
+        data[start - 2] = 1;
+        secondary_fixture(&mut data, start, 2, 1, 99);
+        let competition_at = start + 35 + 12 + 16;
+        data[competition_at] = 1;
+        let mut competition = vec![0; 31];
+        competition[..6].copy_from_slice(&[1, 0, 1, 0, 108, 7]);
+        data.splice(competition_at + 1..competition_at + 1, competition);
+        let award_at = competition_at + 32;
+        data[award_at] = 1;
+        let mut award = vec![0; 19];
+        award[..4].copy_from_slice(&1u32.to_le_bytes());
+        award[4..6].copy_from_slice(&[1, 0]);
+        data.splice(award_at + 1..award_at + 1, award);
+        let anchor = start + 35 + 12 + 16 + 5 + 50;
+        data[anchor + 40..anchor + 44].copy_from_slice(&1u32.to_le_bytes());
+        let mut event = vec![0; 29];
+        event[0] = 7;
+        data.splice(anchor + 44..anchor + 44, event);
+        records[0]["obj_end"] = json!(1029);
+        extract_contracts_v2(&data, &mut records, 24, 2034);
+        assert_eq!(records[0]["professional_contract_signed"], true);
+        data[award_at + 5] = 0; // Invalid award framing must not be guessed through.
+        extract_contracts_v2(&data, &mut records, 24, 2034);
+        assert!(records[0]["professional_contract_signed"].is_null());
+    }
+    #[test]
+    fn agreed_terms_respect_expiry_and_do_not_equate_amateur_with_professional() {
+        let (mut data, mut records, start) = youth_fixture();
+        data[start - 2] = 1;
+        let end = secondary_fixture(&mut data, start, 2, 2, 99);
+        extract_contracts_v2(&data, &mut records, 24, 2034);
+        assert_eq!(records[0]["professional_contract_signed"], false);
+        data[start + 18] = 1;
+        let anchor = end - 24 - 64;
+        data[anchor + 26..anchor + 28].copy_from_slice(&194u16.to_le_bytes());
+        data[anchor + 28..anchor + 30].copy_from_slice(&2034u16.to_le_bytes());
+        extract_contracts_at_date(&data, &mut records, 24, NaiveDate::from_ymd_opt(2034, 7, 13).unwrap());
+        assert_eq!(records[0]["professional_contract_signed"], true);
+        extract_contracts_at_date(&data, &mut records, 24, NaiveDate::from_ymd_opt(2034, 7, 14).unwrap());
+        assert_eq!(records[0]["professional_contract_signed"], false);
+    }
+    #[test]
+    fn empty_list_count_is_a_byte_and_professional_agreements_can_start_while_unregistered() {
+        let (mut data, mut records, start) = youth_fixture();
+        data[start - 1] = 5; // Next field following a zero-length list.
+        extract_contracts_v2(&data, &mut records, 24, 2034);
+        assert_eq!(records[0]["professional_contract_signed"], false);
+        data[15..19].fill(255);
+        secondary_fixture(&mut data, start, 2, 1, 99);
+        extract_contracts_v2(&data, &mut records, 24, 2034);
+        assert_eq!(records[0]["contract_terms"], "None");
+        assert!(records[0]["release_clauses"].is_null());
+        assert_eq!(records[0]["wage"], 0);
+        assert_eq!(records[0]["professional_contract_signed"], true);
+    }
+    #[test]
+    fn extra_current_registrations_have_explicit_owned_list_delimiters() {
+        for long in [false, true] {
+            let (mut data, mut records, _) = youth_fixture();
+            let current_tag = 264;
+            let block = current_tag + 24;
+            let linked = if long {
+                data[block..block + 11].copy_from_slice(&[1, 0, 0, 3, 240, 99, 1, 0, 108, 7, 1]);
+                block + 150
+            } else {
+                data[block..block + 6].copy_from_slice(&[255, 3, 0, 0, 0, 0]);
+                block + 52
+            };
+            registration_fixture(&mut data, linked - 64, 42, 8);
+            let delimiter = if long { 3 } else { 2 };
+            data[linked + 24..linked + 24 + delimiter].fill(255);
+            let count = linked + 24 + delimiter;
+            data[count] = 1;
+            let start = count + 2;
+            secondary_fixture(&mut data, start, 2, 1, u32::MAX);
+            extract_contracts_v2(&data, &mut records, 24, 2034);
+            assert_eq!(records[0]["professional_contract_signed"], true, "long={long}");
+            data[start] = 1;
+            extract_contracts_v2(&data, &mut records, 24, 2034);
+            assert_eq!(records[0]["professional_contract_signed"], false, "long={long}");
+            data[linked + 5..linked + 9].copy_from_slice(&99u32.to_le_bytes());
+            extract_contracts_v2(&data, &mut records, 24, 2034);
+            assert!(records[0]["professional_contract_signed"].is_null());
+        }
     }
     #[test]
     fn fm24_contract_listing_flags_are_before_the_event_ring() {
