@@ -215,7 +215,8 @@ def main():
     if args.fm24_context:
         if version != 24:
             raise ValueError("Expected an FM24 save for the legacy manager context.")
-        print(json.dumps(fm24_context(args.path), ensure_ascii=False))
+        # Rust expects UTF-8, but Windows pipes can use a legacy code page.
+        print(json.dumps(fm24_context(args.path), ensure_ascii=True))
         return
     if args.probe:
         print(version)

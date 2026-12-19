@@ -1,13 +1,6 @@
-Foxy Scout v2.2.1 fixes FM24 professional-contract status and missing player names, with scouting and wage-display improvements.
+Foxy Scout v2.2.2 fixes an FM24 loading error on Windows. Saves containing accented or non-Latin names in the manager summary could fail with “Invalid manager context” or a save reader error.
 
-- Reads the status of secondary contract records to distinguish unsigned offers from agreed future professional terms. Agreements with any club count, including future agreements for unregistered players.
-- Uses the save date, contract ownership, record counts and structural checks to avoid counting expired or unrelated terms. Unsupported or inconsistent records remain Unknown.
-- The youth-prospect preset includes No or unknown. Strict No remains available, and contract-status columns display Yes, No or Unknown explicitly.
-- Fixes missing names when a player references the final entry of an FM24 name table.
-- Refreshes cached saves automatically to apply the corrected decoding.
-- Includes the My club search, weekly wage displays, and scouting-interface refinements since v2.2.0.
-
-FM24 contract states were validated against in-game Contract pages and a full local-save replay. Filtering, sorting and CSV export were checked together; current wages, contract dates and release clauses were preserved.
+Install the update and reopen your existing save. You can keep the original club and manager names. No save conversion is needed.
 
 ## Downloads
 

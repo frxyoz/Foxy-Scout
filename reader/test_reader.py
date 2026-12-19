@@ -74,3 +74,19 @@ def test_multiple_humans_never_select_an_arbitrary_manager():
     from main import managed_context
     with patch("main.human_count", return_value=2):
         assert managed_context(None, ROOT / "tests/fixtures/fm26-synthetic.fm") is None
+
+
+@pytest.mark.parametrize("encoding, club", [("cp1252", "Lübeck"), ("cp1252", "東京"), ("gbk", "北京")])
+def test_fm24_context_is_utf8_on_windows_pipes(monkeypatch, encoding, club):
+    import io
+    import main
+
+    context = {"human_count": 1, "clubs": [{"name": club, "manager_name": "José"}]}
+    pipe = io.BytesIO()
+    stdout = io.TextIOWrapper(pipe, encoding=encoding, write_through=True)
+    monkeypatch.setattr(sys, "stdout", stdout)
+    monkeypatch.setattr(sys, "argv", ["foxy-reader", "career.fm", "--fm24-context"])
+    monkeypatch.setattr(main, "detect_version", lambda path: 24)
+    monkeypatch.setattr(main, "fm24_context", lambda path: context)
+    main.main()
+    assert json.loads(pipe.getvalue().decode("utf-8")) == context
