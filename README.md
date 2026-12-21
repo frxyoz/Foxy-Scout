@@ -25,10 +25,77 @@ All screenshots use fictional demo data. Refresh them from the current interface
 - Inspect player reports with attributes, positional familiarity, role ratings, contract details and value estimates.
 - Compare up to six players across player attributes and contract information.
 - Search staff and review coaching, scouting, medical and mental attributes. Compare up to six staff members side by side.
+- **Quick Load** the newest stable on-disk save from explicitly linked files for your current career while FM stays open.
+- Run **Ranked search** with exact hard filters and bounded weighted attribute sums, offline by default or across an optional cluster.
+- Plan new signings in **Squad planner** with fixed retained offsets (transfer budget, weekly wage ceiling, and homegrown quotas) and local competition-specific homegrown overrides.
 - Keep named player shortlists, notes and tags in local scouting notebooks. View and remove applied filters above the results.
 - Display and export values in euros or US dollars. Edit the USD-per-euro rate in Settings.
 - Customize CSV exports: all filtered rows or a row range, current table or all columns, comma/semicolon/tab separators, and optional headers. Review row and column counts before saving.
 - Keep save files local. The reader does not modify saves.
+
+## Recruitment quick start
+
+Foxy Scout runs **standalone and offline by default**. No PostgreSQL server,
+worker process, or network configuration is required for scouting, Quick Load,
+ranked search, or squad planning.
+
+### Quick Load
+
+1. Load a save from your career, then open **Quick Load** in the header bar.
+2. Link only save files that belong to the same career.
+3. Click **Quick Load** to read the newest stable on-disk save file while FM stays open.
+
+Quick Load checks stability before reading and shows filename, timestamp, and
+in-game date. It does **not** read unsaved Football Manager progress or process
+memory. When career identity is unavailable or ambiguous, select the file
+explicitly.
+
+### Ranked search
+
+1. Open **Ranked search** from the workspace controls.
+2. Set hard filters (such as age, estimated fee, or weekly wage in your display currency) and adjust the weighted attribute sum for the slot/role you want to score.
+3. Run the search locally (`local` mode) for fast offline scans and full exports, or leave `auto` to stay local unless an optional cluster is configured and worthwhile.
+
+Unknown hard-filter inputs are excluded and reported rather than treated as
+zero. Exact tie-breaking and unrounded currency comparisons are preserved.
+
+### Squad planner, retained offsets, and homegrown evidence
+
+1. Open **Squad planner** to optimize **new signings only** against the loaded save (current table filters are ignored; fees and wages are estimates).
+2. Enter your **retained squad offsets**:
+   - Transfer budget applies to new signing fees.
+   - **Retained weekly payroll** is deducted from your total weekly wage ceiling (enter `0` explicitly if none).
+   - **Retained club-trained count** and **Retained association-trained count** are deducted from your required minimums (floored at `0`).
+3. Under **Manage players**, mark excluded or retained player IDs (mutually exclusive) and manage competition-specific **homegrown training overrides** (club and association training are tracked separately).
+   - Overrides are saved locally per career, competition rule, and revision, labeled with a **Manual override** provenance badge, and can be cleared with **Reset**.
+   - Unknown training status never satisfies a homegrown minimum and is never inferred from nationality.
+   - Effective evidence and offsets are frozen into each job input; the planner does not make sales or retention decisions.
+
+### Optional cluster mode and monitoring
+
+Cluster mode is opt-in and configured strictly on the backend via environment
+variables (see [docs/cluster.md](docs/cluster.md) for full configuration,
+security boundaries, and CLI commands):
+
+- **Default (standalone)**: Uses the bounded local CPU pool and local SQLite job journal with zero external services.
+- **Optional cluster**: Set `FSS_DATABASE_URL` (local Unix socket or loopback IP only) for PostgreSQL-backed coordination (`foxy-coordinator`) and run one or more mTLS workers (`foxy-worker`). Workers pull projected scouting payloads over mutual TLS and receive no database credentials or raw save files.
+- **Bounded autoscaler**: `foxy-scaler` is an optional CLI tool that starts and drains local sibling `foxy-worker` processes up to `FSS_SCALER_MAX` based on live queue demand. It is never started automatically by the desktop app.
+- **Cluster monitor**: Open **Cluster monitor** from the header menu to inspect active worker sessions, queue depth, capacity, incumbent score history, and `desired_extra_workers` when a cluster is configured (or confirm offline standalone mode when unconfigured).
+
+### Measurements and known limitations
+
+Reproducible loopback benchmarks (optimization, distributed ranked search, and
+worker/coordinator/hedge recovery drills) live in
+[docs/benchmarks.md](docs/benchmarks.md) with sanitized raw records in
+[docs/benchmarks/loopback.log](docs/benchmarks/loopback.log).
+
+Key limitations to keep in mind:
+
+- **Single-host loopback benchmarks only**: Measured on one Apple M4 host over loopback mTLS and disposable PostgreSQL 14 (`fsync=off`); results do not establish multi-host latency, network-partition, or disk-durability guarantees.
+- **Distributed ranked search overhead**: At 12,288 players, local in-process search (`1.60 ms` p50 warm) is far faster than loopback cluster search (`372.73 ms` p50 warm at 4 workers, `~2.97 MB` TLS bytes). Use local mode on single workstations.
+- **Optimization scaling**: Cluster optimization incurs ~35% single-worker overhead (`2537.43 ms` vs `1882.04 ms` serial), then speeds up to `1.12x` serial (`1.52x` vs 1w) at 2 workers and `1.25x` serial (`1.68x` vs 1w) at 4 workers on the 7-slot benchmark fixture.
+- **Squad planner scope**: No sales or retention decisions; retained payroll and homegrown totals are manual inputs (never silently assumed zero); `time_limit_ms` is not yet supported on cluster submissions.
+- **Save access**: Reads stable on-disk saves only (no unsaved FM progress, no FM writes, no automation or memory access).
 
 ## Scouting notebooks
 
