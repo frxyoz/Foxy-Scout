@@ -30,6 +30,8 @@ STAFF_ATTRS = {
 }
 ROLE_NAMES = {"head_of_youth_development": "Head of Youth Development", "director_of_football": "Director of Football"}
 CLAUSES = {0: "Minimum fee", 1: "Relegation", 2: "Non-promotion", 16: "Foreign clubs", 17: "Domestic higher division", 18: "Domestic clubs"}
+# Keep FM24's exact tie-breaking order from src-tauri/src/parser.rs::POSITIONS.
+POSITIONS = ("GK", "SW", "DL", "DC", "DR", "DM", "ML", "MC", "MR", "AML", "AMC", "AMR", "ST", "WBL", "WBR")
 
 
 def detect_version(path: Path) -> int:
@@ -116,6 +118,23 @@ def role_name(name):
     return ROLE_NAMES.get(name, name.replace("_", " ").title())
 
 
+def positive_int_list(values):
+    if values is None:
+        return None
+    return [v for v in values if isinstance(v, int) and not isinstance(v, bool) and v > 0]
+
+
+def best_position(pos):
+    best_key = "?"
+    best_val = 1
+    for key in POSITIONS:
+        val = pos.get(key)
+        if isinstance(val, int) and not isinstance(val, bool) and val > best_val:
+            best_key = key
+            best_val = val
+    return best_key
+
+
 def player_row(p, version, nations):
     attrs = {key: getattr(p, field) if field in ("left_foot", "right_foot") else getattr(p.attributes, field)
              for key, field in zip(ATTR_KEYS, ATTR_NAMES)}
@@ -123,17 +142,20 @@ def player_row(p, version, nations):
     born = p.birth_date
     c = p.contract
     kind = c.kind.raw if c and c.kind else None
-    clauses = [{"condition": CLAUSES[x.kind.raw], "amount_usd": round(x.value * ANNUAL_USD[version] / 52), "parameter": x.parameter}
-               for x in c.clauses if x.kind.raw in CLAUSES and x.value is not None] if c else None
+    clauses = [{"kind": x.kind.raw, "condition": CLAUSES[x.kind.raw], "amount_usd": round(x.value * ANNUAL_USD[version] / 52), "parameter": x.parameter}
+               for x in c.clauses if x.kind.raw in CLAUSES and x.value is not None] if c and c.clauses is not None else None
+    tv_state = getattr(p, "transfer_value_state", None)
     return {
         # fmsave.uid is a save-local join key; use the actual person ID for notebooks.
         "uid": p.unique_id if p.unique_id is not None else p.uid,
+        "uid_is_save_local": p.unique_id is None,
         "name": p.name, "age": p.age, "birth_year": born.year if born else None,
         "birth_month": born.month if born else None, "birth_day": born.day if born else None,
         "nation": nations.get(p.nation_id), "club": p.club_short_name or p.club_name,
         "ca": p.ability.current, "pa": p.ability.potential,
         "reputation": p.reputation.bucket, "height": p.height_cm, "weight": None,
-        "attributes": attrs, "positions": pos, "personality": personality(p.personality),
+        "attributes": attrs, "positions": pos, "best_position": best_position(pos),
+        "personality": personality(p.personality),
         "foot": "L" if p.left_foot > p.right_foot else "R" if p.left_foot < p.right_foot else "E",
         "gender": None, "wage": None,
         "wage_annual_usd": round(c.wage * ANNUAL_USD[version]) if c and c.wage is not None else None,
@@ -143,6 +165,10 @@ def player_row(p, version, nations):
         # The current contract alone cannot prove absence of future professional terms.
         "professional_contract_signed": True if kind == 1 else None,
         "contract_listing_flags": None, "release_clauses": clauses,
+        "home_grown_club_uids": positive_int_list(getattr(p, "home_grown_club_uids", None)),
+        "home_grown_nation_ids": positive_int_list(getattr(p, "home_grown_nation_ids", None)),
+        "transfer_value_raw": getattr(p, "transfer_value", None),
+        "transfer_value_state": tv_state.value if hasattr(tv_state, "value") else tv_state,
     }
 
 
