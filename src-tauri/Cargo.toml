@@ -17,12 +17,38 @@ required-features = ["desktop"]
 name = "scout-data"
 path = "src/bin/scout-data.rs"
 
+[[bin]]
+name = "foxy-worker"
+path = "src/bin/foxy-worker.rs"
+required-features = ["cluster-rpc"]
+
+[[bin]]
+name = "foxy-coordinator"
+path = "src/bin/foxy-coordinator.rs"
+required-features = ["cluster-store", "cluster-rpc"]
+
+[[bin]]
+name = "foxy-scaler"
+path = "src/bin/foxy-scaler.rs"
+required-features = ["cluster-store", "cluster-rpc"]
+
 [features]
 default = ["desktop"]
-desktop = ["dep:tauri", "dep:rfd", "dep:tauri-build"]
+desktop = ["dep:tauri", "dep:rfd", "dep:tauri-build", "cluster-store", "cluster-rpc"]
+cluster-store = ["dep:postgres"]
+cluster-rpc = [
+    "dep:tonic",
+    "dep:tonic-prost",
+    "dep:prost",
+    "dep:tokio",
+    "dep:tonic-prost-build",
+    "dep:protoc-bin-vendored",
+]
 
 [build-dependencies]
 tauri-build = { version = "2", features = [], optional = true }
+tonic-prost-build = { version = "0.14", optional = true }
+protoc-bin-vendored = { version = "3", optional = true }
 
 [dependencies]
 tauri = { version = "2", features = [], optional = true }
@@ -37,6 +63,15 @@ flate2 = "1"
 sha2 = "0.10"
 dirs = "6"
 tempfile = "3"
+rusqlite = { version = "0.37", features = ["bundled"] }
+postgres = { version = "0.19", optional = true }
+tonic = { version = "0.14", features = ["transport", "tls-ring"], optional = true }
+tonic-prost = { version = "0.14", optional = true }
+prost = { version = "0.14", optional = true }
+tokio = { version = "1", features = ["rt", "rt-multi-thread", "macros", "net", "time", "signal", "sync"], optional = true }
+
+[dev-dependencies]
+tokio-stream = { version = "0.1", features = ["net"] }
 
 [profile.release]
 lto = "thin"

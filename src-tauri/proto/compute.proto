@@ -1,0 +1,193 @@
+syntax = "proto3";
+
+package foxy.compute.v1;
+
+// Versioned worker <-> coordinator RPC contract for distributed scouting and
+// squad optimization.
+//
+// Security and payload boundaries:
+// - This interface carries only projected scouting/optimization payloads,
+//   content-addressed references, search bounds, and control metadata.
+// - No raw Football Manager saves, SQL/database credentials, or executable
+//   payloads may ever be sent over these RPCs.
+// - Transport authentication (mTLS) and worker scheduling live outside this
+//   protocol definition (see Stages 9b and 10).
+//
+// Wire invariants:
+// - Every request and response carries protocol_version = 1; unknown versions
+//   are rejected.
+// - Unknown enum values and *_UNSPECIFIED values are rejected.
+// - Identifiers (worker_id, session_id, job_id, task_id, revision) are bounded
+//   to 128 ASCII characters in [A-Za-z0-9._:-].
+// - Content digests (sha256_hex) are exact 64-character lowercase hex SHA-256
+//   strings.
+// - Serialized protobuf messages are capped at 4 MiB (MAX_MESSAGE_BYTES).
+// - FetchChunk transfers are capped at 1 MiB per chunk (MAX_CHUNK_BYTES).
+// - Content-addressed inputs are capped at 256 MiB (MAX_INPUT_BYTES).
+// - Lease generation is >= 1. Report sequences are strictly monotone (>= 1) per
+//   lease.
+// - FetchChunk responses must match the requested offset and digest, never
+//   overflow uint64, stay within total_length, and set eof iff
+//   offset + len(data) == total_length.
+//
+// gRPC status mappings:
+// - INVALID_ARGUMENT: malformed message/payload, invalid identifier, invalid
+//   digest, unknown enum value, bad chunk offset/length, invalid report shape.
+// - UNIMPLEMENTED: unsupported protocol_version or unsupported Operation.
+// - UNAUTHENTICATED: missing/invalid worker session or mTLS identity (Stage 9b).
+// - PERMISSION_DENIED: caller not authorized for lease or digest (Stage 9b/10).
+// - FAILED_PRECONDITION: stale lease generation, mismatched session,
+//   non-monotone report_seq, or digest/length mismatch.
+// - NOT_FOUND: unknown session, lease, or content-addressed object.
+// - RESOURCE_EXHAUSTED: message, chunk, input, or capacity limit exceeded.
+// - ABORTED: lease lost or cancelled mid-operation.
+
+service Coordinator {
+  rpc Register(RegisterRequest) returns (RegisterResponse);
+  rpc Heartbeat(HeartbeatRequest) returns (HeartbeatResponse);
+  rpc Acquire(AcquireRequest) returns (AcquireResponse);
+  rpc Report(ReportRequest) returns (ReportResponse);
+  rpc FetchChunk(FetchChunkRequest) returns (FetchChunkResponse);
+}
+
+enum Operation {
+  OPERATION_UNSPECIFIED = 0;
+  OPERATION_OPTIMIZATION = 1;
+  OPERATION_SEARCH = 2;
+}
+
+enum ReportKind {
+  REPORT_KIND_UNSPECIFIED = 0;
+  REPORT_KIND_CHECKPOINT = 1;
+  REPORT_KIND_IMPROVE = 2;
+  REPORT_KIND_SPLIT = 3;
+  REPORT_KIND_COMPLETE = 4;
+  REPORT_KIND_FAILURE = 5;
+}
+
+message InputRef {
+  string sha256_hex = 1;
+  uint64 length_bytes = 2;
+}
+
+message Lease {
+  string job_id = 1;
+  string task_id = 2;
+  uint64 generation = 3;
+  string session_id = 4;
+}
+
+message Counters {
+  uint64 nodes = 1;
+  uint64 pruned = 2;
+}
+
+message ErrorDetail {
+  string code = 1;
+  string message = 2;
+}
+
+message RegisterRequest {
+  uint32 protocol_version = 1;
+  string worker_id = 2;
+  repeated Operation capabilities = 3;
+  uint32 capacity = 4;
+  uint32 score_version = 5;
+}
+
+message RegisterResponse {
+  uint32 protocol_version = 1;
+  string session_id = 2;
+  uint64 heartbeat_interval_ms = 3;
+  repeated Operation accepted_capabilities = 4;
+}
+
+message LeaseStatus {
+  Lease lease = 1;
+  Counters counters = 2;
+}
+
+message LeaseDirective {
+  Lease lease = 1;
+  uint64 lease_ttl_ms = 2;
+  bool cancel = 3;
+  bool split = 4;
+  optional bytes incumbent = 5;
+}
+
+message HeartbeatRequest {
+  uint32 protocol_version = 1;
+  string session_id = 2;
+  string worker_id = 3;
+  repeated LeaseStatus leases = 4;
+}
+
+message HeartbeatResponse {
+  uint32 protocol_version = 1;
+  uint64 heartbeat_interval_ms = 2;
+  repeated LeaseDirective directives = 3;
+}
+
+message AcquireRequest {
+  uint32 protocol_version = 1;
+  string session_id = 2;
+  string worker_id = 3;
+  uint32 available_capacity = 4;
+}
+
+message Task {
+  Lease lease = 1;
+  uint64 lease_ttl_ms = 2;
+  Operation operation = 3;
+  string revision = 4;
+  uint32 score_version = 5;
+  InputRef input = 6;
+  optional bytes checkpoint = 7;
+  optional bytes incumbent = 8;
+}
+
+message AcquireResponse {
+  uint32 protocol_version = 1;
+  oneof outcome {
+    Task task = 2;
+    uint64 idle_backoff_ms = 3;
+  }
+}
+
+message ReportRequest {
+  uint32 protocol_version = 1;
+  Lease lease = 2;
+  uint64 report_seq = 3;
+  ReportKind kind = 4;
+  Counters counters = 5;
+  optional int64 upper_bound = 6;
+  optional bytes incumbent = 7;
+  optional bytes checkpoint = 8;
+  optional bytes sibling_frontier = 9;
+  optional bytes search_result = 10;
+  ErrorDetail error = 11;
+}
+
+message ReportResponse {
+  uint32 protocol_version = 1;
+  Lease lease = 2;
+  uint64 accepted_seq = 3;
+  bool cancel = 4;
+}
+
+message FetchChunkRequest {
+  uint32 protocol_version = 1;
+  Lease lease = 2;
+  string sha256_hex = 3;
+  uint64 offset = 4;
+  uint32 max_bytes = 5;
+}
+
+message FetchChunkResponse {
+  uint32 protocol_version = 1;
+  string sha256_hex = 2;
+  uint64 offset = 3;
+  uint64 total_length = 4;
+  bytes data = 5;
+  bool eof = 6;
+}
