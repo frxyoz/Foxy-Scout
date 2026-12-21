@@ -469,6 +469,9 @@ export function ruleError(rule: ColumnRule): string | null {
   if (["before", "after"].includes(rule.operator) && !/^\d{4}-\d{2}-\d{2}$/.test(rule.value)) return "Choose a date.";
   return null;
 }
+function isApproxEqual(actual: number, expected: number): boolean {
+  return actual === expected || Math.abs(actual - expected) <= 64 * Number.EPSILON * Math.max(1, Math.abs(actual), Math.abs(expected));
+}
 export function matchesColumnRules(row: Row, rules: ColumnRule[], factor: number): boolean {
   return rules.every(rule => {
     if (ruleError(rule)) return false;
@@ -483,15 +486,19 @@ export function matchesColumnRules(row: Row, rules: ColumnRule[], factor: number
     const value = rule.value.trim();
     if (["gt", "gte", "lt", "lte", "number_eq", "number_ne"].includes(rule.operator)) {
       if (typeof raw !== "number" || !Number.isFinite(raw)) return false;
-      const actual = isMoney(rule.column) ? Math.round(raw * factor) : raw;
+      const money = isMoney(rule.column);
+      if (money && (!Number.isFinite(factor) || factor <= 0)) return false;
+      const actual = money ? raw * factor : raw;
       const expected = Number(value);
+      if (!Number.isFinite(actual) || !Number.isFinite(expected)) return false;
+      const eq = money ? isApproxEqual(actual, expected) : actual === expected;
       switch (rule.operator) {
-        case "gt": return actual > expected;
-        case "gte": return actual >= expected;
-        case "lt": return actual < expected;
-        case "lte": return actual <= expected;
-        case "number_eq": return actual === expected;
-        case "number_ne": return actual !== expected;
+        case "gt": return actual > expected && !eq;
+        case "gte": return actual >= expected || eq;
+        case "lt": return actual < expected && !eq;
+        case "lte": return actual <= expected || eq;
+        case "number_eq": return eq;
+        case "number_ne": return !eq;
       }
     }
     if (rule.operator === "boolean") return typeof raw === "boolean" && raw === (value === "true");

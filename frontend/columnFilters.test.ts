@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { searchColumns, matchesColumnRules, matchesSearch, ruleError, defaults, filterPlayers, ColumnRule, groups, staffGroups, extras } from "./data";
+import { searchColumns, matchesColumnRules, matchesSearch, ruleError, defaults, filterPlayers, csv, currencyRow, ColumnRule, groups, staffGroups, extras } from "./data";
 const rule = (column: string, operator: string, value = ""): ColumnRule => ({ column, operator, value });
 describe("column search", () => {
   it("discovers every scalar column across records and all attribute groups", () => {
@@ -48,6 +48,83 @@ describe("column search", () => {
     expect(filterPlayers(input, f, "2031-01-01", 1)).toHaveLength(1);
     expect(filterPlayers(input, { ...f, scenario: "Any club" }, "2031-01-01", 1)).toHaveLength(0);
     expect(input[0].SaleValue).toBe(2000000);
+  });
+  it("compares GBP monetary thresholds strictly without rounding sub-unit differences", () => {
+    const gbpFactor = 1 / 1.25;
+    const justBelow = { MarketValue: 25_000_000 - 0.5 }; // £19,999,999.60
+    const exact = { MarketValue: 25_000_000 }; // £20,000,000.00
+    const justAbove = { MarketValue: 25_000_000 + 0.5 }; // £20,000,000.40
+    const tinyAbove = { MarketValue: 25_000_000 + 0.01 }; // £20,000,000.008
+
+    expect(matchesColumnRules(justBelow, [rule("MarketValue", "lt", "20000000")], gbpFactor)).toBe(true);
+    expect(matchesColumnRules(justBelow, [rule("MarketValue", "lte", "20000000")], gbpFactor)).toBe(true);
+    expect(matchesColumnRules(justBelow, [rule("MarketValue", "number_eq", "20000000")], gbpFactor)).toBe(false);
+    expect(matchesColumnRules(justBelow, [rule("MarketValue", "number_ne", "20000000")], gbpFactor)).toBe(true);
+    expect(matchesColumnRules(justBelow, [rule("MarketValue", "gte", "20000000")], gbpFactor)).toBe(false);
+    expect(matchesColumnRules(justBelow, [rule("MarketValue", "gt", "20000000")], gbpFactor)).toBe(false);
+
+    expect(matchesColumnRules(exact, [rule("MarketValue", "number_eq", "20000000")], gbpFactor)).toBe(true);
+    expect(matchesColumnRules(exact, [rule("MarketValue", "number_ne", "20000000")], gbpFactor)).toBe(false);
+    expect(matchesColumnRules(exact, [rule("MarketValue", "gte", "20000000")], gbpFactor)).toBe(true);
+    expect(matchesColumnRules(exact, [rule("MarketValue", "lte", "20000000")], gbpFactor)).toBe(true);
+    expect(matchesColumnRules(exact, [rule("MarketValue", "gt", "20000000")], gbpFactor)).toBe(false);
+    expect(matchesColumnRules(exact, [rule("MarketValue", "lt", "20000000")], gbpFactor)).toBe(false);
+
+    expect(matchesColumnRules(justAbove, [rule("MarketValue", "gt", "20000000")], gbpFactor)).toBe(true);
+    expect(matchesColumnRules(justAbove, [rule("MarketValue", "gte", "20000000")], gbpFactor)).toBe(true);
+    expect(matchesColumnRules(justAbove, [rule("MarketValue", "lte", "20000000")], gbpFactor)).toBe(false);
+    expect(matchesColumnRules(justAbove, [rule("MarketValue", "number_eq", "20000000")], gbpFactor)).toBe(false);
+    expect(matchesColumnRules(justAbove, [rule("MarketValue", "number_ne", "20000000")], gbpFactor)).toBe(true);
+
+    expect(matchesColumnRules(tinyAbove, [rule("MarketValue", "gt", "20000000")], gbpFactor)).toBe(true);
+    expect(matchesColumnRules(tinyAbove, [rule("MarketValue", "lte", "20000000")], gbpFactor)).toBe(false);
+  });
+  it("handles floating point equality near machine precision for legacy and GBP rates", () => {
+    const eurFactor = 1 / 1.1127;
+    const eurExact = { MarketValue: 22_254_000 }; // 22_254_000 * (1/1.1127) = 20000000.000000004
+    expect(matchesColumnRules(eurExact, [rule("MarketValue", "number_eq", "20000000")], eurFactor)).toBe(true);
+    expect(matchesColumnRules(eurExact, [rule("MarketValue", "lte", "20000000")], eurFactor)).toBe(true);
+    expect(matchesColumnRules(eurExact, [rule("MarketValue", "gte", "20000000")], eurFactor)).toBe(true);
+    expect(matchesColumnRules(eurExact, [rule("MarketValue", "gt", "20000000")], eurFactor)).toBe(false);
+    expect(matchesColumnRules(eurExact, [rule("MarketValue", "lt", "20000000")], eurFactor)).toBe(false);
+
+    const gbpDriftFactor = 1 / 1.2;
+    const gbpDriftExact = { MarketValue: 24_000_000 }; // 24_000_000 * (1/1.2) = 19999999.999999996
+    expect(matchesColumnRules(gbpDriftExact, [rule("MarketValue", "number_eq", "20000000")], gbpDriftFactor)).toBe(true);
+    expect(matchesColumnRules(gbpDriftExact, [rule("MarketValue", "gte", "20000000")], gbpDriftFactor)).toBe(true);
+    expect(matchesColumnRules(gbpDriftExact, [rule("MarketValue", "lt", "20000000")], gbpDriftFactor)).toBe(false);
+
+    // USD legacy 1:1 exact check
+    expect(matchesColumnRules({ MarketValue: 20_000_000 }, [rule("MarketValue", "number_eq", "20000000")], 1)).toBe(true);
+    expect(matchesColumnRules({ MarketValue: 20_000_000.1 }, [rule("MarketValue", "gt", "20000000")], 1)).toBe(true);
+  });
+  it("distinguishes missing money from zero and rejects invalid thresholds or factors", () => {
+    const gbpFactor = 1 / 1.25;
+    for (const missing of [null, undefined, ""]) {
+      expect(matchesColumnRules({ MarketValue: missing }, [rule("MarketValue", "lte", "0")], gbpFactor)).toBe(false);
+      expect(matchesColumnRules({ MarketValue: missing }, [rule("MarketValue", "number_eq", "0")], gbpFactor)).toBe(false);
+      expect(matchesColumnRules({ MarketValue: missing }, [rule("MarketValue", "lte", "20000000")], gbpFactor)).toBe(false);
+      expect(matchesColumnRules({ MarketValue: missing }, [rule("MarketValue", "empty")], gbpFactor)).toBe(true);
+    }
+    expect(matchesColumnRules({ MarketValue: 0 }, [rule("MarketValue", "number_eq", "0")], gbpFactor)).toBe(true);
+    expect(matchesColumnRules({ MarketValue: 0 }, [rule("MarketValue", "lte", "0")], gbpFactor)).toBe(true);
+    expect(matchesColumnRules({ MarketValue: 0 }, [rule("MarketValue", "gt", "0")], gbpFactor)).toBe(false);
+    expect(matchesColumnRules({ MarketValue: 0 }, [rule("MarketValue", "empty")], gbpFactor)).toBe(false);
+    for (const bad of ["", "   ", "NaN", "Infinity", "-Infinity", "abc"]) {
+      expect(matchesColumnRules({ MarketValue: 25_000_000 }, [rule("MarketValue", "lte", bad)], gbpFactor)).toBe(false);
+    }
+    for (const badFactor of [0, -1, Number.NaN, Number.POSITIVE_INFINITY]) {
+      expect(matchesColumnRules({ MarketValue: 25_000_000 }, [rule("MarketValue", "lte", "20000000")], badFactor)).toBe(false);
+    }
+  });
+  it("keeps CSV display rounding while filtering unrounded GBP amounts and preserving raw USD", () => {
+    const row = { Name: "Rounded", Age: 20, CA: 120, PA: 150, RoleRtg: 0, PotRtg: 0, MarketValue: 25_000_000 + 0.5, ReleaseClauses: "Minimum fee: $25,000,000" };
+    expect(filterPlayers([row], { ...defaults, columnRules: [rule("MarketValue", "lte", "20000000")] }, "2026-11-11", 1 / 1.25)).toHaveLength(0);
+    expect(currencyRow(row, 1 / 1.25, "£").MarketValue).toBe(20_000_000);
+    expect(currencyRow(row, 1 / 1.25, "£").ReleaseClauses).toBe("Minimum fee: £20,000,000");
+    const output = csv([row], 1 / 1.25, "£", { columns: ["Name", "MarketValue", "ReleaseClauses"] });
+    expect(output).toContain('"Rounded","20000000","Minimum fee: £20,000,000"');
+    expect(row.MarketValue).toBe(25_000_000.5);
   });
 });
 

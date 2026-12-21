@@ -46,7 +46,7 @@ function parseConfiguration(value: unknown): SearchConfiguration | null {
   if (!isObject(value) || !isObject(value.filters)) return null;
   const f = value.filters;
   if ((value.mode !== "Players" && value.mode !== "Staff") || !isText(value.group)
-    || !["EUR", "USD"].includes(String(value.currency)) || !isNumber(value.rate) || value.rate <= 0 || value.rate > 10000) return null;
+    || typeof value.currency !== "string" || !["EUR", "USD", "GBP"].includes(value.currency) || !isNumber(value.rate) || value.rate <= 0 || value.rate > 10000) return null;
   if (value.sort !== null && (!isObject(value.sort) || !isText(value.sort.key) || typeof value.sort.asc !== "boolean")) return null;
   if (!isText(f.search) || !isText(f.sort) || !isRange(f.age) || !isTexts(f.nations) || !isNumber(f.min)
     || !Array.isArray(f.columnRules) || f.columnRules.length > 200 || !f.columnRules.every(rule => isObject(rule)

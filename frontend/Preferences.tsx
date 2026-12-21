@@ -30,7 +30,7 @@ export function Preferences(props: PreferencesProps) {
   const id = useId();
   const [rateDraft, setRateDraft] = useState(String(props.rate));
   const [rateNotice, setRateNotice] = useState("");
-  useEffect(() => { setRateDraft(String(props.rate)); setRateNotice(""); }, [props.rate]);
+  useEffect(() => { setRateDraft(String(props.rate)); setRateNotice(""); }, [props.rate, props.currency]);
 
   function commitRate() {
     const value = Number(rateDraft);
@@ -72,10 +72,10 @@ export function Preferences(props: PreferencesProps) {
       <legend>Currency</legend>
       <label className="preference-row">Currency
         <Select aria-label="Currency" value={props.currency} onChange={(event) => props.onCurrencyChange(event.target.value)}>
-          <option value="EUR">EUR · Euro</option><option value="USD">USD · US dollar</option>
+          <option value="EUR">EUR · Euro</option><option value="GBP">GBP · Pound</option><option value="USD">USD · US dollar</option>
         </Select>
       </label>
-      <label className="preference-row">USD per €1
+      <label className="preference-row">{props.currency === "GBP" ? "USD per £1" : "USD per €1"}
         <input type="text" inputMode="decimal" value={rateDraft} aria-describedby={`${id}-rate-hint ${id}-rate-notice`}
           onChange={(event) => { setRateDraft(event.target.value); setRateNotice(""); }} onBlur={commitRate}
           onKeyDown={(event) => {
