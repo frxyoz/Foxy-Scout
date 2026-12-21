@@ -1,0 +1,139 @@
+.quick-load {
+  border-top: 1px solid var(--line);
+  padding: 12px 0;
+  min-width: 0;
+}
+.quick-load-bar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  align-items: stretch;
+}
+.quick-load-bar button {
+  min-width: 0;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  line-height: 1.25;
+  font-size: 12px;
+}
+.quick-load-action {
+  flex: 1 1 auto;
+  background: var(--accent);
+  color: var(--bg);
+  border-color: var(--accent);
+  font-weight: 600;
+}
+.quick-load-action:hover:not(:disabled) {
+  background: var(--accent);
+  filter: brightness(0.92);
+}
+.quick-load-action:active:not(:disabled) {
+  background: var(--accent);
+  filter: brightness(0.84);
+}
+.quick-load-toggle {
+  flex: 0 1 auto;
+  background: var(--bg);
+  border-color: var(--control-line);
+  color: var(--ink);
+}
+.quick-load-toggle[aria-expanded="true"] {
+  background: var(--selection);
+  border-color: var(--accent);
+  color: var(--accent);
+}
+.quick-load-empty {
+  margin: 8px 0 0;
+  overflow-wrap: anywhere;
+}
+.quick-load-panel {
+  display: grid;
+  gap: 8px;
+  margin-top: 10px;
+  padding: 10px;
+  border: 1px solid var(--line);
+  border-radius: 7px;
+  background: var(--bg);
+  min-width: 0;
+}
+.quick-load-note {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+.quick-load-warning {
+  margin: 0;
+  color: var(--accent);
+  overflow-wrap: anywhere;
+}
+.quick-load-add {
+  width: 100%;
+  font-size: 12px;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  border-color: var(--control-line);
+}
+.quick-load-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 6px;
+  min-width: 0;
+}
+.quick-load-item {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 6px;
+  align-items: start;
+  padding: 7px 8px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: var(--surface);
+  min-width: 0;
+}
+.quick-load-path {
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.quick-load-name {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--ink);
+  overflow-wrap: anywhere;
+}
+.quick-load-dir {
+  font-size: 11px;
+  color: var(--muted);
+  line-height: 1.35;
+  overflow-wrap: anywhere;
+}
+.quick-load-remove {
+  min-width: 28px;
+  min-height: 28px;
+  padding: 2px 6px;
+  border-color: transparent;
+  background: transparent;
+  color: var(--muted);
+  font-size: 16px;
+  line-height: 1;
+}
+.quick-load-remove:hover:not(:disabled) {
+  background: var(--selection);
+  color: var(--accent);
+}
+.quick-load-clear {
+  justify-self: start;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.file-name {
+  overflow-wrap: anywhere;
+}
+@media (pointer: coarse) {
+  .quick-load-remove {
+    min-width: 44px;
+    min-height: 44px;
+  }
+}
