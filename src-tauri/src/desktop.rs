@@ -1,11 +1,14 @@
+use crate::local_pool::LocalPool;
+use crate::planner::{PlanDetails, PlanInput};
 use crate::storage::{self, Snapshot};
 use std::{
-    path::PathBuf,
+    path::{Path, PathBuf},
     sync::{
         atomic::{AtomicBool, Ordering},
-        Arc,
+        Arc, Mutex, MutexGuard,
     },
 };
+use tauri::Manager;
 
 fn expand_path(value: &str) -> PathBuf {
     if let Some(rest) = value
@@ -19,6 +22,82 @@ fn expand_path(value: &str) -> PathBuf {
 
 #[derive(Default)]
 struct LoadGuard(Arc<AtomicBool>);
+
+enum PlannerBackend {
+    Ready(Arc<LocalPool>),
+    Failed(String),
+}
+
+/// Process-wide planner state. A startup failure is kept as data so the
+/// browsing and save-loading commands keep working.
+struct PlannerState {
+    backend: Mutex<Option<PlannerBackend>>,
+}
+
+impl PlannerState {
+    fn new(started: Result<Arc<LocalPool>, String>) -> Self {
+        let backend = match started {
+            Ok(pool) => PlannerBackend::Ready(pool),
+            Err(error) => PlannerBackend::Failed(error),
+        };
+        Self {
+            backend: Mutex::new(Some(backend)),
+        }
+    }
+
+    fn lock(&self) -> MutexGuard<'_, Option<PlannerBackend>> {
+        self.backend
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+    }
+
+    fn pool(&self) -> Result<Arc<LocalPool>, String> {
+        match self.lock().as_ref() {
+            Some(PlannerBackend::Ready(pool)) => Ok(Arc::clone(pool)),
+            Some(PlannerBackend::Failed(error)) => {
+                Err(format!("Planner is unavailable: {error}"))
+            }
+            None => Err("Planner is shutting down.".to_string()),
+        }
+    }
+
+    fn shutdown(&self) {
+        // Drop the pool outside the state lock so workers can finish saving
+        // and release the journal lock before the app exits.
+        let backend = self.lock().take();
+        drop(backend);
+    }
+}
+
+fn start_planner(path: &Path) -> Result<Arc<LocalPool>, String> {
+    if let Some(parent) = path.parent() {
+        std::fs::create_dir_all(parent).map_err(|error| {
+            format!(
+                "Cannot create planner data folder {}: {error}",
+                parent.display()
+            )
+        })?;
+    }
+    let workers = std::thread::available_parallelism()
+        .map(|parallelism| parallelism.get())
+        .unwrap_or(1)
+        .clamp(1, 2);
+    // LocalPool::start performs the single startup recovery pass while holding
+    // the exclusive sibling lock.
+    LocalPool::start(path, workers).map(Arc::new)
+}
+
+async fn run_planner_blocking<T>(
+    task: impl FnOnce() -> Result<T, String> + Send + 'static,
+) -> Result<T, String>
+where
+    T: Send + 'static,
+{
+    tauri::async_runtime::spawn_blocking(task)
+        .await
+        .map_err(|error| format!("Planner task failed: {error}"))?
+}
+
 struct Loading(Arc<AtomicBool>);
 impl Drop for Loading {
     fn drop(&mut self) {
@@ -46,6 +125,136 @@ async fn load_save(
     })
     .await
     .map_err(|e| format!("Save reader failed: {e}"))?
+}
+
+#[tauri::command]
+async fn quick_load(
+    paths: Vec<String>,
+    state: tauri::State<'_, LoadGuard>,
+) -> Result<crate::quick_load::QuickLoadResult, String> {
+    state
+        .0
+        .compare_exchange(false, true, Ordering::AcqRel, Ordering::Acquire)
+        .map_err(|_| "A save is already loading. Please wait.".to_string())?;
+    let guard = Loading(state.0.clone());
+    let paths = paths
+        .into_iter()
+        .map(|path| expand_path(&path).to_string_lossy().into_owned())
+        .collect();
+    tauri::async_runtime::spawn_blocking(move || {
+        let _guard = guard;
+        crate::quick_load::quick_load(paths)
+    })
+    .await
+    .map_err(|e| format!("Save reader failed: {e}"))?
+}
+
+#[tauri::command]
+fn planner_roles() -> Vec<crate::scouting::ScoreSpec> {
+    crate::scouting::high_press_433()
+}
+
+#[tauri::command]
+async fn planner_submit(
+    input: PlanInput,
+    state: tauri::State<'_, PlannerState>,
+) -> Result<crate::jobs::JobView, String> {
+    let pool = state.pool()?;
+    let path = expand_path(&input.path).to_string_lossy().into_owned();
+    let input = PlanInput { path, ..input };
+    run_planner_blocking(move || crate::planner::submit(&pool, input)).await
+}
+
+#[tauri::command]
+fn cluster_configured() -> bool {
+    crate::desktop_compute::configured()
+}
+
+#[tauri::command]
+async fn ranked_search(
+    input: crate::desktop_compute::RankedInput,
+) -> Result<crate::desktop_compute::RankedOutput, String> {
+    let path = expand_path(&input.path).to_string_lossy().into_owned();
+    let input = crate::desktop_compute::RankedInput { path, ..input };
+    run_planner_blocking(move || crate::desktop_compute::ranked(input)).await
+}
+
+#[tauri::command]
+async fn cluster_submit(input: PlanInput) -> Result<crate::scheduler::JobSummary, String> {
+    let path = expand_path(&input.path).to_string_lossy().into_owned();
+    let input = PlanInput { path, ..input };
+    run_planner_blocking(move || crate::desktop_compute::submit_cluster(input)).await
+}
+
+#[tauri::command]
+async fn cluster_status(id: String) -> Result<crate::scheduler::JobSummary, String> {
+    run_planner_blocking(move || crate::desktop_compute::cluster_status(&id)).await
+}
+
+#[tauri::command]
+async fn cluster_cancel(id: String) -> Result<(), String> {
+    run_planner_blocking(move || crate::desktop_compute::cluster_cancel(&id)).await
+}
+
+#[tauri::command]
+async fn cluster_metrics() -> Result<crate::scheduler::ClusterMetrics, String> {
+    run_planner_blocking(crate::desktop_compute::cluster_metrics).await
+}
+
+#[tauri::command]
+async fn planner_list(
+    state: tauri::State<'_, PlannerState>,
+) -> Result<Vec<crate::jobs::JobView>, String> {
+    let pool = state.pool()?;
+    run_planner_blocking(move || pool.list()).await
+}
+
+#[tauri::command]
+async fn planner_get(
+    id: i64,
+    state: tauri::State<'_, PlannerState>,
+) -> Result<crate::jobs::JobView, String> {
+    let pool = state.pool()?;
+    run_planner_blocking(move || pool.get(id)).await
+}
+
+#[tauri::command]
+async fn planner_details(
+    id: i64,
+    state: tauri::State<'_, PlannerState>,
+) -> Result<PlanDetails, String> {
+    let pool = state.pool()?;
+    run_planner_blocking(move || crate::planner::details(&pool, id)).await
+}
+
+#[tauri::command]
+async fn planner_control(
+    id: i64,
+    action: String,
+    state: tauri::State<'_, PlannerState>,
+) -> Result<crate::jobs::JobView, String> {
+    enum Control {
+        Pause,
+        Resume,
+        Cancel,
+    }
+    let control = match action.as_str() {
+        "pause" => Control::Pause,
+        "resume" => Control::Resume,
+        "cancel" => Control::Cancel,
+        other => {
+            return Err(format!(
+                "Unsupported planner action '{other}'. Use pause, resume or cancel."
+            ));
+        }
+    };
+    let pool = state.pool()?;
+    run_planner_blocking(move || match control {
+        Control::Pause => pool.pause(id),
+        Control::Resume => pool.resume(id),
+        Control::Cancel => pool.cancel(id),
+    })
+    .await
 }
 
 #[tauri::command]
@@ -142,18 +351,50 @@ fn quit_app(app: tauri::AppHandle) {
 }
 
 pub fn run() {
-    tauri::Builder::default()
+    let app = tauri::Builder::default()
         .manage(LoadGuard::default())
+        .setup(|app| {
+            let started = match app.path().app_local_data_dir() {
+                Ok(directory) => {
+                    start_planner(&directory.join("planner").join("jobs.sqlite3"))
+                }
+                Err(error) => Err(format!(
+                    "Cannot resolve the planner data folder: {error}"
+                )),
+            };
+            app.manage(PlannerState::new(started));
+            Ok(())
+        })
         .invoke_handler(tauri::generate_handler![
             load_save,
+            quick_load,
             choose_save,
             recent_saves,
             list_saves,
             export_csv,
             load_preferences,
             role_report,
-            quit_app
+            quit_app,
+            planner_roles,
+            planner_submit,
+            planner_list,
+            planner_get,
+            planner_details,
+            planner_control,
+            cluster_configured,
+            ranked_search,
+            cluster_submit,
+            cluster_status,
+            cluster_cancel,
+            cluster_metrics
         ])
-        .run(tauri::generate_context!())
+        .build(tauri::generate_context!())
         .expect("Foxy Scout desktop failed to start");
+    app.run(|app_handle, event| {
+        if matches!(event, tauri::RunEvent::Exit) {
+            if let Some(state) = app_handle.try_state::<PlannerState>() {
+                state.shutdown();
+            }
+        }
+    });
 }
