@@ -155,14 +155,14 @@ pub fn enrich_players(players: &mut [Value], game_date: &str) {
         }
     }
 }
-const ATTRS: &[&str] = &[
+pub(crate) const ATTRS: &[&str] = &[
     "Consis", "Dirt", "ImpM", "InjP", "Vers", "LF", "RF", "Cor", "Cro", "Dri", "Fin", "FT", "FK",
     "Hea", "LS", "LT", "Mar", "Pas", "PT", "Tac", "Tec", "Agg", "Ant", "Bra", "Com", "Con", "Dec",
     "Det", "Fla", "Lea", "OTB", "Pos", "TW", "Vis", "WR", "Acc", "Agi", "Bal", "JR", "NF", "Pac",
     "Sta", "Str", "1v1", "AA", "CoA", "Comm", "Ecc", "Han", "Kic", "Ref", "RO", "TTP", "Thr",
     "Consis", "Dirt", "ImpM", "InjP", "Vers", "LF", "RF",
 ];
-const POSITIONS: &[&str] = &[
+pub(crate) const POSITIONS: &[&str] = &[
     "GK", "SW", "DL", "DC", "DR", "DM", "ML", "MC", "MR", "AML", "AMC", "AMR", "ST", "WBL", "WBR",
 ];
 #[cfg(test)]
@@ -204,6 +204,67 @@ mod parity_tests {
             assert_eq!(player["LoanListed"], json!(loan));
         }
         assert_eq!(players[1]["SaleValue"], players[2]["SaleValue"]);
+    }
+    #[test]
+    fn enrichment_retains_raw_evidence_and_gates_clause_caps_by_kind() {
+        let positions = json!({"DC": 20, "DL": 18, "DM": 18, "GK": 1});
+        let mut players = vec![
+            json!({
+                "uid": 900002, "uid_is_save_local": false,
+                "attributes": {}, "positions": positions, "personality": {},
+                "best_position": "DC",
+                "home_grown_club_uids": [5002], "home_grown_nation_ids": [5],
+                "transfer_value_raw": 4_500_000, "transfer_value_state": "ok",
+                "contract_type": "Full Contract", "contract_end": "30/06/2035",
+                "ca": 140, "pa": 170, "age": 22, "wage_annual_usd": 1_000_000,
+                "release_clauses": [{"kind": 0, "condition": "Minimum fee", "amount_usd": 2_000_000, "parameter": null}],
+            }),
+            json!({
+                "uid": 123, "uid_is_save_local": true,
+                "attributes": {}, "positions": {}, "personality": {},
+                "best_position": "?",
+                "home_grown_club_uids": null, "home_grown_nation_ids": null,
+                "transfer_value_raw": null, "transfer_value_state": "unset",
+                "contract_type": "Full Contract", "contract_end": "30/06/2035",
+                "ca": 140, "pa": 170, "age": 22, "wage_annual_usd": 1_000_000,
+                "release_clauses": [{"kind": 99, "condition": "Unknown", "amount_usd": 1, "parameter": null}],
+            }),
+            json!({
+                "uid": 0,
+                "attributes": {}, "positions": {}, "personality": {},
+                "contract_type": "Full Contract", "contract_end": "30/06/2035",
+                "ca": 140, "pa": 170, "age": 22, "wage_annual_usd": 1_000_000,
+                "release_clauses": [{"condition": "Minimum fee", "amount_usd": 1, "parameter": null}],
+            }),
+        ];
+        enrich_players(&mut players, "2031-08-17");
+
+        let capped = &players[0];
+        assert_eq!(capped["positions"], positions);
+        assert_eq!(capped["best_position"], "DC");
+        assert_eq!(capped["home_grown_club_uids"], json!([5002]));
+        assert_eq!(capped["home_grown_nation_ids"], json!([5]));
+        assert_eq!(capped["transfer_value_raw"], json!(4_500_000));
+        assert_eq!(capped["transfer_value_state"], json!("ok"));
+        assert_eq!(capped["uid_is_save_local"], json!(false));
+        assert_eq!(capped["SaleValue"], json!(2_000_000));
+        assert_eq!(capped["ReleaseClause"], json!(2_000_000));
+        assert_eq!(capped["SaleValueBasis"], json!("Capped by active release clause"));
+        assert!(capped.get("HomeGrownClubUids").is_none());
+
+        let unknown_kind = &players[1];
+        assert!(unknown_kind["home_grown_club_uids"].is_null());
+        assert!(unknown_kind["home_grown_nation_ids"].is_null());
+        assert!(unknown_kind["transfer_value_raw"].is_null());
+        assert_eq!(unknown_kind["transfer_value_state"], json!("unset"));
+        assert_eq!(unknown_kind["uid_is_save_local"], json!(true));
+        assert!(unknown_kind["ReleaseClause"].is_null());
+        assert_ne!(unknown_kind["SaleValue"], json!(1));
+
+        let missing_kind = &players[2];
+        assert!(missing_kind.get("uid_is_save_local").is_none());
+        assert!(missing_kind["ReleaseClause"].is_null());
+        assert_ne!(missing_kind["SaleValue"], json!(1));
     }
     #[test]
     #[ignore = "requires local private migration baselines"]

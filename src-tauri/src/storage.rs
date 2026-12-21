@@ -10,7 +10,7 @@ use std::{
     time::{Instant, UNIX_EPOCH},
 };
 
-const SCHEMA: &str = "foxy-agreed-professional-terms-v12";
+const SCHEMA: &str = "foxy-agreed-professional-terms-v14";
 #[derive(Serialize, Deserialize, Debug)]
 pub struct Snapshot {
     pub players: Vec<Value>,
@@ -22,6 +22,8 @@ pub struct Snapshot {
     pub reader_warnings: Vec<String>,
     #[serde(default)]
     pub managed_club: Option<crate::save_reader::ManagedClub>,
+    #[serde(default)]
+    pub revision: String,
     pub cache_hit: bool,
     pub elapsed_ms: u128,
 }
@@ -114,6 +116,7 @@ where
                     && [24, 26, 27].contains(&cached.snapshot.fm_version)
                     && fingerprint(path)? == key
                 {
+                    cached.snapshot.revision = key.clone();
                     cached.snapshot.cache_hit = true;
                     cached.snapshot.elapsed_ms = start.elapsed().as_millis();
                     return Ok(cached.snapshot);
@@ -131,7 +134,14 @@ where
     for player in &mut parsed.players {
         if let Some(row) = player.as_object_mut() {
             row.retain(|key, _| {
-                key != "RoleReport" && !key.starts_with(|c: char| c.is_ascii_lowercase())
+                matches!(
+                    key.as_str(),
+                    "home_grown_club_uids"
+                        | "home_grown_nation_ids"
+                        | "transfer_value_raw"
+                        | "transfer_value_state"
+                        | "uid_is_save_local"
+                ) || (key != "RoleReport" && !key.starts_with(|c: char| c.is_ascii_lowercase()))
             });
         }
     }
@@ -149,6 +159,7 @@ where
         fm_version: parsed.fm_version,
         reader_warnings: parsed.reader_warnings,
         managed_club: parsed.managed_club,
+        revision: key.clone(),
         cache_hit: false,
         elapsed_ms: start.elapsed().as_millis(),
     };
@@ -347,6 +358,69 @@ mod tests {
         let cached = load_save_at(&path, false, &cache, |_| panic!("must use cache")).unwrap();
         assert!(cached.cache_hit);
         assert_eq!(cached.players, snapshot.players);
+    }
+    #[test]
+    fn fm26_evidence_survives_snapshot_compaction_and_cache() {
+        let fixture_path = Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../tests/fixtures/fm26-synthetic.fm");
+        let dir = tempfile::tempdir().unwrap();
+        let cache = dir.path().join("cache");
+        let allowed_lowercase = [
+            "home_grown_club_uids",
+            "home_grown_nation_ids",
+            "transfer_value_raw",
+            "transfer_value_state",
+            "uid_is_save_local",
+        ];
+
+        let first = load_save_at(
+            &fixture_path,
+            false,
+            &cache,
+            crate::parser::parse_save_file,
+        )
+        .unwrap();
+        assert!(!first.cache_hit);
+        assert_eq!(first.fm_version, 26);
+
+        let check = |players: &[Value]| {
+            let p900002 = players
+                .iter()
+                .find(|p| p["UID"] == 900002)
+                .expect("player 900002 must exist in FM26 synthetic fixture");
+            assert_eq!(p900002["home_grown_club_uids"], serde_json::json!([5002]));
+            assert_eq!(p900002["home_grown_nation_ids"], serde_json::json!([5]));
+            assert_eq!(p900002["transfer_value_raw"], serde_json::json!(4_500_000));
+            assert_eq!(p900002["transfer_value_state"], serde_json::json!("ok"));
+            assert_eq!(p900002["uid_is_save_local"], serde_json::json!(false));
+
+            for player in players {
+                let obj = player.as_object().expect("player row must be object");
+                assert!(!obj.contains_key("attributes"));
+                assert!(!obj.contains_key("positions"));
+                assert!(!obj.contains_key("personality"));
+                assert!(!obj.contains_key("RoleReport"));
+                assert!(!obj.contains_key("release_clauses"));
+                assert!(!obj.contains_key("best_position"));
+                assert!(!obj.contains_key("contract_listing_flags"));
+                for key in obj.keys() {
+                    if key.starts_with(|c: char| c.is_ascii_lowercase()) {
+                        assert!(
+                            allowed_lowercase.contains(&key.as_str()),
+                            "unexpected lowercase key retained: {key}"
+                        );
+                    }
+                }
+            }
+        };
+
+        check(&first.players);
+
+        let cached =
+            load_save_at(&fixture_path, false, &cache, |_| panic!("must use cache")).unwrap();
+        assert!(cached.cache_hit);
+        check(&cached.players);
+        assert_eq!(cached.players, first.players);
     }
     #[test]
     fn older_nationality_cache_is_rebuilt() {
