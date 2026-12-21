@@ -40,6 +40,22 @@
   scrollbar-color: var(--line) transparent;
 }
 
+.app-actions-item {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  width: 100%;
+  border-color: transparent;
+  background: transparent;
+  text-align: left;
+}
+
+.app-actions-divider {
+  height: 1px;
+  background: var(--line);
+  margin: 4px 6px;
+}
+
 @media (max-width: 520px) {
   .header-actions .settings-panel {
     position: fixed;
