@@ -37,6 +37,10 @@ import { ActiveFilters } from "./ActiveFilters";
 import { NotebookPanel, PlayerNotebook, useScoutingNotebook } from "./ScoutingNotebook";
 import { KeybindBar, ShortcutGuide } from "./KeyboardShortcuts";
 import { ExportDialog } from "./ExportDialog";
+import { QuickLoad } from "./QuickLoad";
+import { SquadPlanner } from "./SquadPlanner";
+import { RankedSearch } from "./RankedSearch.tsx";
+import { ClusterMonitor } from "./ClusterMonitor.tsx";
 import logo from "./assets/fox-logo.png";
 import "./style.css";
 import roleNames from "./roles.json";
@@ -48,10 +52,17 @@ type Snapshot = {
   fm_version: number;
   reader_warnings?: string[];
   managed_club?: {id: number; name: string; manager_name?: string} | null;
+  revision: string;
   cache_hit: boolean;
   elapsed_ms: number;
 };
 const hadCurrencyPreference = localStorage.getItem("foxy-currency") !== null;
+const DEFAULT_EUR_RATE = 1.1127;
+const DEFAULT_GBP_RATE = 1.25;
+const isValidRate = (value: unknown): value is number =>
+  typeof value === "number" && Number.isFinite(value) && value > 0 && value <= 10000;
+const isSupportedCurrency = (value: unknown): value is "EUR" | "USD" | "GBP" =>
+  value === "EUR" || value === "USD" || value === "GBP";
 const text = (v: any) =>
   v === null || v === undefined || v === "" ? "-" : String(v);
 function saved<T>(key: string, fallback: T): T {
@@ -1049,6 +1060,8 @@ function App() {
       Staff: null,
     }),
     [loadedPath, setLoadedPath] = useState(""),
+    [quickLoadedMs, setQuickLoadedMs] = useState<number | null>(null),
+    loadingRef = useRef(false),
     [group, setGroup] = useState("Overview"),
     [staffGroup, setStaffGroup] = useState("Overview"),
     [draft, setDraft] = useState<Filters>(defaults),
@@ -1067,7 +1080,8 @@ function App() {
       return next;
     })()),
     [currency, setCurrency] = useSaved("foxy-currency", "EUR"),
-    [rate, setRate] = useSaved("foxy-rate", 1.1127),
+    [eurRate, setEurRate] = useSaved("foxy-rate", DEFAULT_EUR_RATE),
+    [gbpRate, setGbpRate] = useSaved("foxy-rate-gbp", DEFAULT_GBP_RATE),
     [appearance, setAppearance] = useSaved<Appearance>("foxy-appearance", localStorage.getItem("foxy-night") === null ? "system" : saved("foxy-night", false) ? "dark" : "light"),
     [density, setDensity] = useSaved<Density>("foxy-density", "comfortable"),
     [motion, setMotion] = useSaved<Motion>("foxy-motion", "system"),
@@ -1096,8 +1110,17 @@ function App() {
   const setView = (value: string) => setViews((v) => ({ ...v, [mode]: value }));
   const setProfile = (value: Row | null) =>
     setProfiles((v) => ({ ...v, [mode]: value }));
-  const factor = currency === "EUR" ? 1 / rate : 1,
-    symbol = currency === "EUR" ? "€" : "$";
+  const activeCurrency = isSupportedCurrency(currency) ? currency : "EUR";
+  const activeEurRate = isValidRate(eurRate) ? eurRate : DEFAULT_EUR_RATE;
+  const activeGbpRate = isValidRate(gbpRate) ? gbpRate : DEFAULT_GBP_RATE;
+  const rate = activeCurrency === "GBP" ? activeGbpRate : activeEurRate;
+  const setRate = (next: number) => {
+    if (!isValidRate(next)) return;
+    if (activeCurrency === "GBP") setGbpRate(next);
+    else setEurRate(next);
+  };
+  const factor = activeCurrency === "EUR" ? 1 / activeEurRate : activeCurrency === "GBP" ? 1 / activeGbpRate : 1,
+    symbol = activeCurrency === "EUR" ? "€" : activeCurrency === "GBP" ? "£" : "$";
   useEffect(() => {
     const media = window.matchMedia("(prefers-color-scheme: dark)");
     const sync = () => { document.documentElement.dataset.theme = appearance === "dark" || (appearance === "system" && media.matches) ? "night" : "light"; };
@@ -1113,16 +1136,14 @@ function App() {
   }, [density, motion, showRatingBars]);
   useEffect(() => {
     if (hadCurrencyPreference) return;
-    invoke<{ currency?: string; usd_per_eur?: number }>("load_preferences")
+    invoke<{ currency?: string; usd_per_eur?: number; usd_per_gbp?: number }>("load_preferences")
       .then((p) => {
-        if (p?.currency === "EUR" || p?.currency === "USD")
+        if (isSupportedCurrency(p?.currency))
           setCurrency(p.currency);
-        if (
-          p?.usd_per_eur &&
-          Number.isFinite(p.usd_per_eur) &&
-          p.usd_per_eur > 0
-        )
-          setRate(p.usd_per_eur);
+        if (isValidRate(p?.usd_per_eur))
+          setEurRate(p.usd_per_eur);
+        if (isValidRate(p?.usd_per_gbp))
+          setGbpRate(p.usd_per_gbp);
       })
       .catch(() => {});
   }, []);
@@ -1220,6 +1241,11 @@ function App() {
           "PA",
           ...(staffGroup === "Overview"
             ? [
+                ...new Set(
+                  sfApplied.columnRules
+                    .map((rule) => rule.column)
+                    .filter((key) => isMoney(key) && staff.some((row) => key in row)),
+                ),
                 "Role", "PreferredRoles",
                 "Judging Player Ability",
                 "Judging Player Potential",
@@ -1245,8 +1271,8 @@ function App() {
                 ]),
           ];
   const configuration: SearchConfiguration = mode === "Staff"
-    ? { mode: "Staff", filters: sf, sort, group: staffGroup, currency, rate }
-    : { mode: "Players", filters: draft, sort, group, columns, currency, rate };
+    ? { mode: "Staff", filters: sf, sort, group: staffGroup, currency: activeCurrency, rate }
+    : { mode: "Players", filters: draft, sort, group, columns, currency: activeCurrency, rate };
   const profileIndex = profile ? rows.findIndex(row => row.UID === profile.UID) : -1;
   function browseProfile(direction: number) {
     const next = rows[profileIndex + direction];
@@ -1266,7 +1292,14 @@ function App() {
     if (panel) { panel.open = true; panel.querySelector<HTMLInputElement>('input')?.focus(); }
   }
   function restoreSearch(config: SearchConfiguration) {
-    setCurrency(config.currency); setRate(config.rate); setSort(config.sort);
+    if (isSupportedCurrency(config.currency)) {
+      setCurrency(config.currency);
+      if (isValidRate(config.rate)) {
+        if (config.currency === "GBP") setGbpRate(config.rate);
+        else setEurRate(config.rate);
+      }
+    }
+    setSort(config.sort);
     if (config.mode === "Players") {
       setDraft(config.filters); setFilters(config.filters); setColumns(config.columns);
       setActiveList(""); setPlayerTag("");
@@ -1334,25 +1367,80 @@ function App() {
   }, [view, mode, shown.join(","), rows, sort, profileIndex, filters.sort, sfApplied.sort, cmp, selected, snapshot]);
   const setFilter = <K extends keyof Filters>(k: K, v: Filters[K]) =>
     setDraft((d) => ({ ...d, [k]: v }));
+  function applyLoadedSnapshot(
+    nextPath: string,
+    result: Snapshot,
+    status: string,
+    modifiedMs: number | null,
+  ) {
+    setSnapshot(result);
+    setLoadedPath(nextPath);
+    setQuickLoadedMs(modifiedMs);
+    setViews({ Players: "list", Staff: "list" });
+    setProfiles({ Players: null, Staff: null });
+    setComparisons({ Players: { enabled: false, ids: [] }, Staff: { enabled: false, ids: [] } });
+    setActiveList("");
+    setPlayerTag("");
+    setNotice(status);
+  }
+  function formatGameDate(value: string) {
+    if (!value) return "-";
+    const parsed = new Date(value + "T12:00:00");
+    if (Number.isNaN(parsed.getTime())) return value;
+    return parsed.toLocaleDateString("en-GB", { day: "2-digit", month: "short", year: "numeric" });
+  }
+  function formatLocalTimestamp(ms: number) {
+    return new Date(ms).toLocaleString("en-GB", {
+      day: "2-digit",
+      month: "short",
+      year: "numeric",
+      hour: "2-digit",
+      minute: "2-digit",
+      second: "2-digit",
+    });
+  }
   async function load() {
+    if (loadingRef.current || !path.trim()) return;
+    loadingRef.current = true;
     setBusy(true);
     setError("");
     setNotice("Reading save and computing ratings…");
     try {
       const result = await invoke<Snapshot>("load_save", { path, force });
-      setSnapshot(result);
-      setLoadedPath(path);
-      setViews({ Players: "list", Staff: "list" });
-      setProfiles({ Players: null, Staff: null });
-      setComparisons({ Players: { enabled: false, ids: [] }, Staff: { enabled: false, ids: [] } });
-      setActiveList(""); setPlayerTag("");
-      setNotice(
+      applyLoadedSnapshot(
+        path,
+        result,
         `${result.cache_hit ? "Loaded from disk cache" : "Save loaded"} · ${(result.elapsed_ms / 1000).toFixed(2)}s`,
+        null,
       );
     } catch (e) {
       setError(String(e));
       setNotice("");
     } finally {
+      loadingRef.current = false;
+      setBusy(false);
+    }
+  }
+  async function quickLoad(paths: string[]) {
+    if (loadingRef.current || !paths.length) return;
+    loadingRef.current = true;
+    setBusy(true);
+    setError("");
+    setNotice("Checking linked saves and reading the newest stable file…");
+    try {
+      const result = await invoke<{ path: string; modified_ms: number; snapshot: Snapshot }>("quick_load", { paths });
+      setPath(result.path);
+      applyLoadedSnapshot(
+        result.path,
+        result.snapshot,
+        `Quick loaded ${result.path.split(/[\\/]/).at(-1) || result.path} · ${(result.snapshot.elapsed_ms / 1000).toFixed(2)}s`,
+        result.modified_ms,
+      );
+    } catch (e) {
+      setError(String(e));
+      setNotice("");
+    } finally {
+      loadingRef.current = false;
       setBusy(false);
     }
   }
@@ -1467,6 +1555,7 @@ function App() {
             </button>
           </div>
         </details>
+        <QuickLoad path={path} busy={busy} onLoad={quickLoad} />
         {view === "list" && <SavedSearches key={mode} mode={mode === "Staff" ? "Staff" : "Players"} configuration={configuration}
           managedClub={snapshot?.managed_club?.name}
           disabled={(mode === "Staff" ? sf : draft).columnRules.some(rule => !!ruleError(rule))} onLoad={restoreSearch} />}
@@ -1638,7 +1727,7 @@ function App() {
                 </Field>
               </div>
             </details>
-            <ColumnFilters columns={searchableColumns} rules={draft.columnRules} onChange={v => setFilter("columnRules", v)} currency={currency}/>
+            <ColumnFilters columns={searchableColumns} rules={draft.columnRules} onChange={v => setFilter("columnRules", v)} currency={activeCurrency}/>
             <div className="filter-actions">
               <button className="primary" type="submit" disabled={draft.columnRules.some(rule => !!ruleError(rule))}>
                 Apply filters
@@ -1735,7 +1824,7 @@ function App() {
                 ))}
               </Select>
             </Field>
-            <ColumnFilters columns={searchableColumns} rules={sf.columnRules} onChange={v => setSf({ ...sf, columnRules: v })} currency={currency}/>
+            <ColumnFilters columns={searchableColumns} rules={sf.columnRules} onChange={v => setSf({ ...sf, columnRules: v })} currency={activeCurrency}/>
             <div className="filter-actions">
               <button className="primary" type="submit" disabled={sf.columnRules.some(rule => !!ruleError(rule))}>Apply staff filters</button>
               <p className="filter-state" role="status">{filtersPending ? "Changes ready to apply" : "Filters are up to date"}<span>Enter to apply</span></p>
@@ -1748,12 +1837,12 @@ function App() {
         )}
       </aside>
       <main>
-        <AppHeader onAbout={() => setView("about")} onQuit={() => invoke("quit_app").catch(e => setError(String(e)))} settings={
-          <Preferences appearance={appearance} density={density} motion={motion} showRatingBars={showRatingBars} currency={currency} rate={rate}
+        <AppHeader onAbout={() => setView("about")} onCluster={() => setView("cluster")} onQuit={() => invoke("quit_app").catch(e => setError(String(e)))} settings={
+          <Preferences appearance={appearance} density={density} motion={motion} showRatingBars={showRatingBars} currency={activeCurrency} rate={rate}
             showKeybindBar={showKeybindBar} onShowKeybindBarChange={setShowKeybindBar} onShowShortcuts={() => setShortcutsOpen(true)}
             onAppearanceChange={setAppearance} onDensityChange={setDensity} onMotionChange={setMotion} onShowRatingBarsChange={setShowRatingBars}
-            onCurrencyChange={setCurrency} onRateChange={setRate} onReset={() => {
-              setAppearance("system"); setDensity("comfortable"); setMotion("system"); setShowRatingBars(true); setShowKeybindBar(true); setCurrency("EUR"); setRate(1.1127);
+            onCurrencyChange={(next) => { if (isSupportedCurrency(next)) setCurrency(next); }} onRateChange={setRate} onReset={() => {
+              setAppearance("system"); setDensity("comfortable"); setMotion("system"); setShowRatingBars(true); setShowKeybindBar(true); setCurrency("EUR"); setEurRate(DEFAULT_EUR_RATE); setGbpRate(DEFAULT_GBP_RATE);
             }} />
         }/>
         {error && (
@@ -1855,6 +1944,8 @@ function App() {
               Ltd.
             </p>
           </section>
+        ) : view === "cluster" ? (
+          <ClusterMonitor onBack={() => setView("list")} />
         ) : !snapshot ? (
           <div className="welcome">
             <img src={logo} alt="Foxy Scout fox" />
@@ -1862,6 +1953,24 @@ function App() {
             <p>Choose a .fm save. FM24, FM26 and FM27 are detected automatically.</p>
             <button onClick={choose}>Choose .fm file…</button>
           </div>
+        ) : view === "planner" ? (
+          <SquadPlanner
+            path={loadedPath}
+            revision={snapshot.revision || ""}
+            players={players}
+            currency={activeCurrency}
+            rate={activeCurrency === "USD" ? 1 : rate}
+            onBack={() => setView("list")}
+          />
+        ) : view === "ranked" ? (
+          <RankedSearch
+            path={loadedPath}
+            revision={snapshot.revision || ""}
+            players={players}
+            currency={activeCurrency}
+            rate={activeCurrency === "USD" ? 1 : rate}
+            onBack={() => setView("list")}
+          />
         ) : view === "profile" && profile ? (
           <>
             <button className="back" onClick={() => setView("list")}>
@@ -1892,16 +2001,43 @@ function App() {
             <div className="page-heading">
               <h1>{mode === "Staff" ? "Staff" : "Player"} scouting</h1>
               <span className="badge">
-                FM{snapshot.fm_version} ·{" "}
-                {new Date(snapshot.game_date + "T12:00:00").toLocaleDateString(
-                  "en-GB",
-                  { day: "2-digit", month: "short", year: "numeric" },
-                )}
+                FM{snapshot.fm_version} · {formatGameDate(snapshot.game_date)}
               </span>
             </div>
-            <p className="muted file-name">{loadedPath.split(/[\\/]/).at(-1)}</p>
-            {mode === "Players" && <NotebookPanel model={notebook} path={loadedPath} players={players} activeList={activeList} onListChange={setActiveList} tag={playerTag} onTagChange={setPlayerTag} matching={taggedPlayers} />}
-            <ActiveFilters mode={mode} players={filters} staff={sfApplied} currency={currency}
+            <p className="muted file-name">
+              <span className="loaded-file-name" title={loadedPath}>
+                {loadedPath.split(/[\\/]/).at(-1) || loadedPath}
+              </span>
+              {quickLoadedMs !== null && Number.isFinite(quickLoadedMs) && (
+                <span>
+                  {" · File saved "}
+                  <time dateTime={new Date(quickLoadedMs).toISOString()}>
+                    {formatLocalTimestamp(quickLoadedMs)}
+                  </time>
+                </span>
+              )}
+              <span> · In-game {formatGameDate(snapshot.game_date)}</span>
+            </p>
+            {mode === "Players" && (
+              <>
+                <div className="planner-launch">
+                  <div>
+                    <strong>Squad planner &amp; ranked search</strong>
+                    <span className="muted">Optimize multi-slot signings or rank all loaded players by role score.</span>
+                  </div>
+                  <div className="planner-launch-actions">
+                    <button type="button" onClick={() => setView("ranked")}>
+                      Ranked search
+                    </button>
+                    <button type="button" className="planner-launch-btn" onClick={() => setView("planner")}>
+                      Squad planner
+                    </button>
+                  </div>
+                </div>
+                <NotebookPanel model={notebook} path={loadedPath} players={players} activeList={activeList} onListChange={setActiveList} tag={playerTag} onTagChange={setPlayerTag} matching={taggedPlayers} />
+              </>
+            )}
+            <ActiveFilters mode={mode} players={filters} staff={sfApplied} currency={activeCurrency}
               onPlayerChange={change => { setFilters(change); setDraft(change); }} onStaffChange={change => { setSfApplied(change); setSf(change); }}
               extra={mode === "Players" ? [
                 ...(shortlist ? [{id:"shortlist",label:`Shortlist: ${shortlist.name}`,remove:()=>setActiveList("")}] : []),
@@ -1992,7 +2128,7 @@ function App() {
           </>
         )}
       </main>
-      {showKeybindBar && snapshot && view !== "about" && <KeybindBar profile={view !== "list"}
+      {showKeybindBar && snapshot && view !== "about" && view !== "planner" && view !== "ranked" && view !== "cluster" && <KeybindBar profile={view !== "list"}
         onSearch={focusSearch} onApply={() => document.querySelector<HTMLFormElement>('aside form')?.requestSubmit()} onResults={focusResults} onSave={saveSearch} onHelp={() => setShortcutsOpen(true)}
         onBack={() => setView("list")} onPrevious={() => browseProfile(-1)} onNext={() => browseProfile(1)}
         hasPrevious={view === "profile" && profileIndex > 0} hasNext={view === "profile" && profileIndex >= 0 && profileIndex < rows.length - 1} />}
@@ -2000,7 +2136,7 @@ function App() {
       {exportOpen && (
         <ExportDialog
           rows={rows} columns={shown} mode={mode}
-          factor={factor} symbol={symbol} currency={currency}
+          factor={factor} symbol={symbol} currency={activeCurrency}
           onClose={() => setExportOpen(false)} onExport={setNotice}
         />
       )}
