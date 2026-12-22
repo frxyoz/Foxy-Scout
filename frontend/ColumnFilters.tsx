@@ -19,7 +19,7 @@ function SearchableColumn({ columns, value, index, onChange }: {
   const options = columns.filter(column => column.key === value || matches.includes(column));
   return <>
     <label>Find a column
-      <input type="search" aria-label={`Find column for condition ${index + 1}`} placeholder="Type an attribute or column name…"
+      <input type="search" aria-label={`Find column for condition ${index + 1}`} placeholder="Filter columns…"
         value={query} onChange={e => setQuery(e.target.value)} />
     </label>
     <label>Column
@@ -45,7 +45,7 @@ export function ColumnFilters({ columns, rules, onChange, currency }: {
         const error = ruleError(rule);
         const errorId = `${id}-condition-${index}-error`;
         const needsValue = !["empty", "present"].includes(rule.operator);
-        return <fieldset className="column-rule" key={index}>
+        return <fieldset className={error ? "column-rule has-error" : "column-rule"} key={index}>
           <legend>Condition {index + 1}</legend>
           <SearchableColumn columns={columns} value={rule.column} index={index} onChange={key => {
             const next = columns.find(column => column.key === key);
@@ -66,14 +66,18 @@ export function ColumnFilters({ columns, rules, onChange, currency }: {
           </label>}
           {rule.column === "ProfessionalContractSigned" && <p className="filter-hint">Includes current professional contracts and agreed future professional terms with any club. Unknown means the save reader could not determine the status.</p>}
           {error && <p id={errorId} className="filter-error" role="alert">{error}</p>}
-          <button type="button" className="text-button" aria-label={`Remove condition ${index + 1}`} onClick={() => onChange(rules.filter((_, i) => i !== index))}>Remove condition</button>
+          <div className="column-rule-footer">
+            <button type="button" className="text-button column-rule-remove" aria-label={`Remove condition ${index + 1}`} onClick={() => onChange(rules.filter((_, i) => i !== index))}>Remove condition</button>
+          </div>
         </fieldset>;
       })}
-      <button type="button" disabled={!columns.length} onClick={() => {
-        const column = columns.find(column => column.key === "CA") || columns[0];
-        onChange([...rules, { column: column.key, operator: operatorsFor(column)[0][0], value: "" }]);
-      }}>+ Add condition</button>
-      {rules.length > 0 && <button type="button" className="text-button" onClick={() => onChange([])}>Clear column filters</button>}
+      <div className="column-filters-actions">
+        <button type="button" className="add-condition" disabled={!columns.length} onClick={() => {
+          const column = columns.find(column => column.key === "CA") || columns[0];
+          onChange([...rules, { column: column.key, operator: operatorsFor(column)[0][0], value: "" }]);
+        }}>+ Add condition</button>
+        {rules.length > 0 && <button type="button" className="text-button" onClick={() => onChange([])}>Clear column filters</button>}
+      </div>
     </div>
   </details>;
 }

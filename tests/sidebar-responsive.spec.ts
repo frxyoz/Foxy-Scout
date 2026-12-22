@@ -99,3 +99,54 @@ test.describe('touch sidebar',()=>{
   await page.screenshot({path:testInfo.outputPath('sidebar-touch.png'),fullPage:true});
  });
 });
+
+test('compact search position, pending/applied states, staff advanced rules, and reachable controls',async({page})=>{
+ await page.setViewportSize({width:1280,height:800});
+ await setup(page);
+ const search=page.getByLabel('Search players',{exact:true});
+ const searchBox=(await search.boundingBox())!;
+ // Search input should sit prominently in the upper half of the 1280x800 sidebar.
+ expect(searchBox.y+searchBox.height).toBeLessThanOrEqual(420);
+
+ const actions=page.locator('.filter-actions');
+ const state=actions.locator('.filter-state');
+ await expect(state).toContainText('Filters are up to date');
+ const appliedBg=await actions.evaluate(el=>getComputedStyle(el).backgroundColor);
+ const appliedBorder=await actions.evaluate(el=>getComputedStyle(el).borderTopColor);
+
+ await search.fill('Alex');
+ await expect(state).toContainText('Changes ready to apply');
+ await expect(actions).toHaveAttribute('data-pending','true');
+ await expect.poll(async()=>{
+  const pendingBg=await actions.evaluate(el=>getComputedStyle(el).backgroundColor);
+  const pendingBorder=await actions.evaluate(el=>getComputedStyle(el).borderTopColor);
+  return pendingBg!==appliedBg || pendingBorder!==appliedBorder;
+ }).toBe(true);
+ await page.screenshot({path:'scratch/ui/player-filters.png',animations:'disabled'});
+
+ await page.getByRole('button',{name:'Apply filters',exact:true}).click();
+ await expect(state).toContainText('Filters are up to date');
+ await expect(actions).not.toHaveAttribute('data-pending','true');
+ await expect(page.locator('.results tbody tr[aria-label]')).toHaveCount(1);
+
+ await page.getByRole('button',{name:'Staff',exact:true}).click();
+ await page.getByRole('button',{name:'+ Add condition',exact:true}).click();
+ const rule=page.locator('.column-rule').first();
+ await expect(rule).toBeVisible();
+ await expect(page.getByRole('button',{name:'Apply staff filters',exact:true})).toBeDisabled();
+ await page.getByLabel('Condition 1 column',{exact:true}).selectOption('Attacking');
+ await page.getByLabel('Condition 1 value',{exact:true}).fill('10');
+ await expect(page.getByRole('button',{name:'Apply staff filters',exact:true})).toBeEnabled();
+ await rule.scrollIntoViewIfNeeded();
+ const removeBtn=rule.getByRole('button',{name:'Remove condition 1',exact:true});
+ await removeBtn.scrollIntoViewIfNeeded();
+ const removeBox=(await removeBtn.boundingBox())!;
+ const staffActionsBox=(await page.locator('.filter-actions').boundingBox())!;
+ expect(removeBox.y+removeBox.height).toBeLessThanOrEqual(staffActionsBox.y+1);
+ await page.screenshot({path:'scratch/ui/staff-filters.png',animations:'disabled'});
+
+ await page.setViewportSize({width:390,height:844});
+ await page.getByRole('button',{name:'Players',exact:true}).click();
+ await expectContained(page);
+ await page.screenshot({path:'scratch/ui/narrow-filters.png',animations:'disabled'});
+});

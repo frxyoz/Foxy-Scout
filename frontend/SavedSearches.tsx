@@ -149,23 +149,21 @@ export function SavedSearches({ mode, configuration, disabled, managedClub, onLo
     setMessage(`Loaded “${entry.name}”.`);
   }
 
-  return <details className="saved-searches" open>
+  return <details className="saved-searches sidebar-card" open>
     <summary>Saved searches{options.length > 0 ? ` (${options.length})` : ""}</summary>
     <div className="saved-searches-content">
-      <p className="filter-hint">{options.length ? "Choose a search to apply its filters." : "Name your current filters to save a search."}</p>
-      {options.length > 0 && <>
-        <label htmlFor={`${id}-saved`}>Saved searches</label>
-        <Select id={`${id}-saved`} value={selected?.id || ""} onChange={event => {
+      {options.length === 0 && <p className="filter-hint">Name your current filters to save a search.</p>}
+      {options.length > 0 && (
+        <Select id={`${id}-saved`} aria-label="Saved searches" value={selected?.id || ""} onChange={event => {
           const entry = options.find(entry => entry.id === event.target.value);
           setSelectedId(entry?.id || ""); setName(entry?.name || ""); setNameError("");
           if (entry) load(entry); else setMessage("");
         }}><option value="">Choose a search to apply…</option>{options.map(entry => <option key={entry.id} value={entry.id}>{entry.name}</option>)}</Select>
-      </>}
+      )}
       {selected?.id === "builtin-my-club" && <p className="filter-hint">{managedClub ? `Current club: ${managedClub}. This search follows the human manager’s club in the loaded save.` : "No current club detected for a single employed human manager. Load an employed manager’s save to use this search. Multiple human managers cannot be resolved automatically."}</p>}
       {selected?.id === "builtin-youth-before-pro" && <p className="filter-hint">Built-in: ages 15–16, PA 150+, youth terms and no decoded signed professional contract, highest PA first. Check Approach to Sign in FM for eligibility and any compensation. Change filters and save under a new name to customize.</p>}
-      <label htmlFor={`${id}-name`}>Search name</label>
       <div className="saved-search-name">
-        <input id={`${id}-name`} type="text" maxLength={80} value={name} aria-invalid={!!nameError} aria-describedby={nameError ? `${id}-name-error` : undefined} placeholder="e.g. Young prospects"
+        <input id={`${id}-name`} aria-label="Search name" type="text" maxLength={80} value={name} aria-invalid={!!nameError} aria-describedby={nameError ? `${id}-name-error` : undefined} placeholder="New search name…"
           onChange={event => { setName(event.target.value); setNameError(""); }} onKeyDown={event => {
             if (event.key === "Enter") { event.preventDefault(); if (!disabled) save(); }
           }} />

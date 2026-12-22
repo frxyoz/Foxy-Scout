@@ -1402,14 +1402,14 @@ function App() {
             setSort(null);
           }}
         />
-        <details open={!snapshot}>
+        <details className="sidebar-card sidebar-source" open={!snapshot}>
           <summary>Save file</summary>
           <div className="details-content">
             {recent.length > 0 && (
               <Field label="Detected saves">
                 <Select
                   value={recent.includes(path) ? path : ""}
-                  onChange={(e) => setPath(e.target.value)}
+                  onChange={(e) => setSourcePath(e.target.value)}
                 >
                   <option value="" disabled>
                     Select a save
@@ -1425,7 +1425,7 @@ function App() {
             <Field label="Full path to .fm file">
               <input
                 value={path}
-                onChange={(e) => setPath(e.target.value)}
+                onChange={(e) => setSourcePath(e.target.value)}
                 placeholder="/Users/you/…/save.fm"
               />
             </Field>
@@ -1448,10 +1448,11 @@ function App() {
                       directory: folder,
                     });
                     setRecent(s);
-                    if (s[0]) setPath(s[0]);
-                    else setError("No .fm saves found in this folder.");
+                    if (s[0]) setSourcePath(s[0]);
+                    else { setError("No .fm saves found in this folder."); setLoadFailed(false); }
                   } catch (e) {
                     setError(String(e));
+                    setLoadFailed(false);
                   }
                 }}
               >
@@ -1480,6 +1481,7 @@ function App() {
           disabled={(mode === "Staff" ? sf : draft).columnRules.some(rule => !!ruleError(rule))} onLoad={restoreSearch} />}
         {view === "list" && mode === "Players" && (
           <form
+            className="sidebar-criteria"
             onSubmit={(e) => {
               e.preventDefault();
               if (draft.columnRules.some(ruleError)) return;
@@ -1489,7 +1491,7 @@ function App() {
             }}
           >
             <h2 className="sidebar-title">Filters</h2>
-            <details open>
+            <details className="criteria-group" open>
               <summary>Players</summary>
               <div className="details-content">
                 <Field label="Search players">
@@ -1647,7 +1649,7 @@ function App() {
               </div>
             </details>
             <ColumnFilters columns={searchableColumns} rules={draft.columnRules} onChange={v => setFilter("columnRules", v)} currency={currency}/>
-            <div className="filter-actions">
+            <div className={filtersPending ? "filter-actions pending" : "filter-actions"} data-pending={filtersPending ? "true" : undefined}>
               <button className="primary" type="submit" disabled={draft.columnRules.some(rule => !!ruleError(rule))}>
                 Apply filters
               </button>
@@ -1669,6 +1671,7 @@ function App() {
         )}
         {view === "list" && mode === "Staff" && (
           <form
+            className="sidebar-criteria"
             onSubmit={(e) => {
               e.preventDefault();
               if (sf.columnRules.some(ruleError)) return;
@@ -1744,7 +1747,7 @@ function App() {
               </Select>
             </Field>
             <ColumnFilters columns={searchableColumns} rules={sf.columnRules} onChange={v => setSf({ ...sf, columnRules: v })} currency={currency}/>
-            <div className="filter-actions">
+            <div className={filtersPending ? "filter-actions pending" : "filter-actions"} data-pending={filtersPending ? "true" : undefined}>
               <button className="primary" type="submit" disabled={sf.columnRules.some(rule => !!ruleError(rule))}>Apply staff filters</button>
               <p className="filter-state" role="status">{filtersPending ? "Changes ready to apply" : "Filters are up to date"}<span>Enter to apply</span></p>
               <button type="button" className="text-button" onClick={() => {
