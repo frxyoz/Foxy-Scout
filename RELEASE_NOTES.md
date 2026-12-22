@@ -1,6 +1,13 @@
-Foxy Scout v2.2.2 fixes an FM24 loading error on Windows. Saves containing accented or non-Latin names in the manager summary could fail with “Invalid manager context” or a save reader error.
+Foxy Scout v2.3.0 gives the scouting table more room and recovers missing FM24 contracts in long player records.
 
-Install the update and reopen your existing save. You can keep the original club and manager names. No save conversion is needed.
+## What's new
+
+- See more players at once with a compact toolbar, clearer sorting and selection, and updated light and dark themes.
+- Find filters faster and see which changes still need applying. Review ratings, comparisons, shortlists and notes in redesigned player and staff views.
+- Use the export dialog and keyboard guide in smaller windows. Closing either returns focus to where you were.
+- Recover missing wages and valuation estimates for affected FM24 players. The reader checks both player and club identifiers before accepting a contract beyond the previous search limit.
+
+Reopen your save after installing. Foxy Scout rebuilds its cache automatically. Recovered wages can also change estimates for other players because valuations use the wage distribution across the save.
 
 ## Downloads
 
