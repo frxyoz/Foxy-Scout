@@ -36,5 +36,5 @@ export function ActiveFilters({mode,players,staff,currency,onPlayerChange,onStaf
  }}));
  chips.push(...(extra||[]));
  if(!chips.length)return null;
- return <nav className="active-filters" aria-label="Active filters"><span>Applied filters</span>{chips.map(chip=><button type="button" key={chip.id} aria-label={`Remove filter: ${chip.label}`} title="Remove this filter" onClick={chip.remove}>{chip.label} · Remove</button>)}<button type="button" className="text-button" onClick={onClear}>Clear all filters</button></nav>;
+ return <nav className="active-filters" aria-label="Active filters"><span>Applied</span>{chips.map(chip=><button type="button" key={chip.id} aria-label={`Remove filter: ${chip.label}`} title="Remove this filter" onClick={chip.remove}><span>{chip.label}</span><span className="chip-x" aria-hidden="true">×</span></button>)}<button type="button" className="text-button" onClick={onClear}>Clear all filters</button></nav>;
 }

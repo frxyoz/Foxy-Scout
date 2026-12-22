@@ -599,3 +599,84 @@ for (const edition of [26, 27]) {
   await expect(page.getByText('This save build has partial coverage.',{exact:true})).toBeVisible();
  });
 }
+
+test('results table fits target rows unobstructed at 1440x1000 and 1280x800',async({page})=>{
+ const data={...fixture,players:Array.from({length:200},(_,i)=>({...fixture.players[0],UID:i+1}))};
+ await setup(page,data);
+ const countVisible=async()=>page.locator('.results tbody tr:has(td)').evaluateAll(rows=>{
+  const footer=document.querySelector('.keybind-bar');
+  const footerTop=footer?footer.getBoundingClientRect().top:innerHeight;
+  return rows.filter(row=>{
+   const b=row.getBoundingClientRect();
+   const containerBottom=row.closest('table')!.parentElement!.getBoundingClientRect().bottom;
+   const limit=Math.min(innerHeight,containerBottom,footerTop);
+   return Math.abs(b.height-34)<0.5&&b.top>=0&&b.bottom<=limit;
+  }).length;
+ });
+ for(const [width,height,target] of [[1440,1000,19],[1280,800,13]] as const){
+  await page.setViewportSize({width,height});
+  await page.waitForTimeout(300);
+  const visible=await countVisible();
+  console.log(`Visible rows at ${width}x${height}: ${visible} (target >= ${target})`);
+  await page.screenshot({path:`scratch/ui/after-${width}.png`,animations:'disabled'});
+  expect(visible).toBeGreaterThanOrEqual(target);
+ }
+});
+
+test('results table supports sort indication, keyboard focus, compare selection and column picker',async({page})=>{
+ await page.setViewportSize({width:1280,height:800});
+ await setup(page);
+ const caHeader=page.locator('.results thead th').filter({has:page.getByRole('button',{name:/Current ability|CA/})}).first();
+ await caHeader.getByRole('button').click();
+ await expect(caHeader).toHaveAttribute('aria-sort','descending');
+ await expect(caHeader.getByRole('button')).toContainText('↓');
+
+ const scroller=page.locator('.table-scroll');
+ await scroller.focus();
+ await page.keyboard.press('ArrowDown');
+ const firstRow=page.locator('.results tbody tr[data-row-index="0"]');
+ await expect(firstRow).toBeFocused();
+ await page.keyboard.press('ArrowDown');
+ const secondRow=page.locator('.results tbody tr[data-row-index="1"]');
+ await expect(secondRow).toBeFocused();
+
+ await page.getByLabel('Compare',{exact:true}).check();
+ await firstRow.click();
+ await secondRow.click();
+ await expect(firstRow).toHaveClass(/selected/);
+ await expect(secondRow).toHaveClass(/selected/);
+ await expect(page.locator('.compare-controls')).toContainText('2 of 6 players selected');
+ await page.screenshot({path:'scratch/ui/table-selection.png',animations:'disabled'});
+
+ await page.locator('.column-picker summary').click();
+ await expect(page.locator('.column-picker .column-panel')).toBeVisible();
+ await page.screenshot({path:'scratch/ui/table-columns.png',animations:'disabled'});
+ await page.keyboard.press('Escape');
+ await expect(page.locator('.column-picker')).not.toHaveAttribute('open');
+});
+
+test('staff summary displays dash for incomplete data and preserves complete averages including zero',async({page})=>{
+ await page.setViewportSize({width:1280,height:800});
+ const valid=structuredClone(fixture);
+ await setup(page,valid);
+ await page.getByRole('button',{name:'Staff',exact:true}).click();
+ await expect(page.locator('.staff-summary')).not.toContainText('NaN');
+ await expect(page.locator('.staff-summary')).toContainText('Coaching average');
+ await page.screenshot({path:'scratch/ui/staff-table.png',animations:'disabled'});
+
+ const incomplete=structuredClone(fixture);
+ delete incomplete.staff[0].attributes.Defending;
+ incomplete.staff[0].attributes.Physiotherapy=0;
+ incomplete.staff[0].attributes['Sports Science']=0;
+ await page.route('**/__scout_fixture',route=>route.fulfill({json:incomplete}));
+ await page.locator('aside details').first().locator('summary').first().click();
+ await page.getByRole('button',{name:'Load save',exact:true}).click();
+ await page.getByRole('button',{name:'Staff',exact:true}).click();
+ const summary=page.locator('.staff-summary');
+ await expect(summary).not.toContainText('NaN');
+ await expect(summary).toContainText('1 staff found');
+ const coaching=summary.locator('span').filter({hasText:'Coaching average'});
+ await expect(coaching.locator('strong')).toHaveText('-');
+ const medical=summary.locator('span').filter({hasText:'Medical average'});
+ await expect(medical.locator('strong')).toHaveText('0.0');
+});

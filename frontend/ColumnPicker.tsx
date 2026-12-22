@@ -26,7 +26,7 @@ export function ColumnPicker({ available, value, defaults, onChange }: {
     };
   }, []);
   return <details className="column-picker" ref={root} onToggle={() => { if (!root.current?.open) setQuery(""); }}>
-    <summary>Customize columns</summary>
+    <summary><svg aria-hidden="true" width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" strokeLinejoin="round"><rect x="2" y="2.5" width="12" height="11" rx="1.5"/><path d="M6 2.5v11M10 2.5v11"/></svg>Customize columns</summary>
     <div className="column-panel">
       <div className="column-panel-heading"><strong>Table columns</strong><span>{value.length + 1} shown</span></div>
       <input type="search" aria-label="Find a column" placeholder="Find an attribute or column…" value={query} onChange={event => setQuery(event.target.value)} />

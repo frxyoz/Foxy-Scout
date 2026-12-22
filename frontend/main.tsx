@@ -54,6 +54,23 @@ type Snapshot = {
 const hadCurrencyPreference = localStorage.getItem("foxy-currency") !== null;
 const text = (v: any) =>
   v === null || v === undefined || v === "" ? "-" : String(v);
+function staffGroupAverage(list: Row[], groupName: string): string {
+  if (!list.length) return "-";
+  const keys = staffGroups[groupName];
+  if (!keys?.length) return "-";
+  let total = 0;
+  for (const r of list) {
+    let rowSum = 0;
+    for (const k of keys) {
+      const value = r[k];
+      if (typeof value !== "number" || !Number.isFinite(value)) return "-";
+      rowSum += value;
+    }
+    total += rowSum / keys.length;
+  }
+  const avg = total / list.length;
+  return Number.isFinite(avg) ? avg.toFixed(1) : "-";
+}
 function saved<T>(key: string, fallback: T): T {
   try {
     const v = JSON.parse(localStorage.getItem(key) || "null");
@@ -1791,10 +1808,10 @@ function App() {
         {busy && (
           <div className="loading" role="status">
             <progress />
-            {notice}
+            <span>{notice}</span>
           </div>
         )}
-        {!busy && notice && (
+        {!busy && notice && !(snapshot && view === "list") && (
           <p className="status" role="status">
             {notice}
           </p>
@@ -1929,16 +1946,25 @@ function App() {
         ) : (
           <>
             <div className="page-heading">
-              <h1>{mode === "Staff" ? "Staff" : "Player"} scouting</h1>
-              <span className="badge">
-                FM{snapshot.fm_version} ·{" "}
-                {new Date(snapshot.game_date + "T12:00:00").toLocaleDateString(
-                  "en-GB",
-                  { day: "2-digit", month: "short", year: "numeric" },
+              <div className="page-heading-title">
+                <h1>{mode === "Staff" ? "Staff" : "Player"} scouting</h1>
+                <span className="badge">
+                  FM{snapshot.fm_version} ·{" "}
+                  {new Date(snapshot.game_date + "T12:00:00").toLocaleDateString(
+                    "en-GB",
+                    { day: "2-digit", month: "short", year: "numeric" },
+                  )}
+                </span>
+              </div>
+              <div className="list-meta">
+                <p className="muted file-name" title={loadedPath.split(/[\\/]/).at(-1)}>{loadedPath.split(/[\\/]/).at(-1)}</p>
+                {!busy && notice && (
+                  <p className="status" role="status">
+                    {notice}
+                  </p>
                 )}
-              </span>
+              </div>
             </div>
-            <p className="muted file-name">{loadedPath.split(/[\\/]/).at(-1)}</p>
             {mode === "Players" && <NotebookPanel model={notebook} path={loadedPath} players={players} activeList={activeList} onListChange={setActiveList} tag={playerTag} onTagChange={setPlayerTag} matching={taggedPlayers} />}
             <ActiveFilters mode={mode} players={filters} staff={sfApplied} currency={currency}
               onPlayerChange={change => { setFilters(change); setDraft(change); }} onStaffChange={change => { setSfApplied(change); setSf(change); }}
@@ -1954,40 +1980,37 @@ function App() {
                 </span>
                 {["Coaching", "Scouting", "Medical"].map((g) => (
                   <span key={g}>
-                    {g} average{" "}
-                    <strong>
-                      {rows.length
-                        ? (
-                            rows.reduce(
-                              (s, r) =>
-                                s +
-                                staffGroups[g].reduce((a, k) => a + r[k], 0) /
-                                  staffGroups[g].length,
-                              0,
-                            ) / rows.length
-                          ).toFixed(1)
-                        : "-"}
-                    </strong>
+                    {g} average <strong>{staffGroupAverage(rows, g)}</strong>
                   </span>
                 ))}
               </div>
             )}
             <div className="toolbar">
-              {mode === "Players" ? (
-                <>
+              <div className="results-controls">
+                <span className="result-count" aria-live="polite">
+                  <strong>{rows.length.toLocaleString()}</strong> {mode.toLowerCase()}
+                  <span className="result-context">of {(mode === "Staff" ? staff : players).length.toLocaleString()} loaded</span>
+                  {filtersPending && <span className="pending-label">Unapplied changes</span>}
+                </span>
+              </div>
+              <div className="toolbar-actions">
+                {mode === "Players" ? (
                   <Field label="Table view">
                     <Select value={group} onChange={(e) => setGroup(e.target.value)}>
                       {["Overview", "Hidden", "Personality", "Technical", "Mental", "Physical", "Goalkeeping", "All attributes"].map((g) => <option key={g}>{g}</option>)}
                     </Select>
                   </Field>
-                </>
-              ) : (
-                <Tabs label="Staff table" options={["Overview", ...Object.keys(staffGroups)]} value={staffGroup} onChange={setStaffGroup} />
-              )}
-              <label className="check"><input type="checkbox" checked={cmp} onChange={e => { setCmp(e.target.checked); setSelected([]); }} />Compare</label>
-              <button onClick={() => setExportOpen(true)} disabled={!rows.length}>
-                Export CSV
-              </button>
+                ) : (
+                  <Tabs label="Staff table" options={["Overview", ...Object.keys(staffGroups)]} value={staffGroup} onChange={setStaffGroup} />
+                )}
+                <label className="check"><input type="checkbox" checked={cmp} onChange={e => { setCmp(e.target.checked); setSelected([]); }} />Compare</label>
+                {mode === "Players" && group === "Overview" && (
+                  <ColumnPicker available={[...new Set([...extras, ...searchableColumns.map(c => c.key)])].filter(c => c !== "Name" && !contractColumns.includes(c))} value={columns.filter(c => !contractColumns.includes(c))} defaults={overview} onChange={setColumns} />
+                )}
+                <button onClick={() => setExportOpen(true)} disabled={!rows.length}>
+                  Export CSV
+                </button>
+              </div>
             </div>
             {cmp && (
               <div className="compare-controls">
@@ -2003,31 +2026,19 @@ function App() {
                 </button>
               </div>
             )}
-            <>
-                <div className="results-controls">
-                  <span className="result-count" aria-live="polite">
-                    <strong>{rows.length.toLocaleString()}</strong> {mode.toLowerCase()}
-                    <span className="result-context">of {(mode === "Staff" ? staff : players).length.toLocaleString()} loaded</span>
-                    {filtersPending && <span className="pending-label">Unapplied changes</span>}
-                  </span>
-                  {mode === "Players" && group === "Overview" && (
-                    <ColumnPicker available={[...new Set([...extras, ...searchableColumns.map(c => c.key)])].filter(c => c !== "Name" && !contractColumns.includes(c))} value={columns.filter(c => !contractColumns.includes(c))} defaults={overview} onChange={setColumns} />
-                  )}
-                </div>
-                <DataTable
-                  rows={rows}
-                  density={density}
-                  staff={mode === "Staff"}
-                  columns={shown}
-                  onSelect={select}
-                  selected={selected}
-                  compareMode={cmp}
-                  factor={factor}
-                  symbol={symbol}
-                  sort={sort}
-                  onSort={setSort}
-                />
-            </>
+            <DataTable
+              rows={rows}
+              density={density}
+              staff={mode === "Staff"}
+              columns={shown}
+              onSelect={select}
+              selected={selected}
+              compareMode={cmp}
+              factor={factor}
+              symbol={symbol}
+              sort={sort}
+              onSort={setSort}
+            />
           </>
         )}
       </main>
