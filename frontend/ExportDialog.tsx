@@ -32,7 +32,16 @@ export function ExportDialog({ rows, columns, mode, factor, symbol, currency, on
   );
   const keys = columnScope === "visible" ? [...new Set(columns)] : allKeys;
 
-  useEffect(() => { dialog.current?.showModal(); }, []);
+  const previousFocus = useRef<HTMLElement | null>(null);
+  useEffect(() => {
+    previousFocus.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    const node = dialog.current;
+    node?.showModal();
+    return () => {
+      if (node?.open) node.close();
+      if (previousFocus.current?.isConnected) previousFocus.current.focus();
+    };
+  }, []);
 
   async function save() {
     if (!valid || busy) return;
@@ -60,43 +69,53 @@ export function ExportDialog({ rows, columns, mode, factor, symbol, currency, on
     <dialog ref={dialog} className="export-dialog" aria-labelledby="export-title"
       onCancel={(event) => { event.preventDefault(); if (!busy) onClose(); }}>
       <form onSubmit={(event) => { event.preventDefault(); void save(); }}>
-        <h2 id="export-title">Export {mode.toLowerCase()} to CSV</h2>
-        <p className="muted">{rows.length.toLocaleString()} matching {mode.toLowerCase()}. Rows follow the current filters and sort order.</p>
-        <label>Rows to export
-          <Select value={scope} onChange={(e) => setScope(e.target.value)} disabled={busy}>
-            <option value="all">All matching rows</option>
-            <option value="range">Custom row range</option>
-          </Select>
-        </label>
-        {scope === "range" && <div className="export-range">
-          <label>Start at row
-            <input type="number" min="1" max={rows.length} step="1" required value={start}
-              disabled={busy} onChange={(e) => setStart(e.target.value)} />
-          </label>
-          <label>Number of rows
-            <input type="number" min="1" max={Math.max(0, rows.length - Number(start) + 1)} step="1" required
-              value={count} disabled={busy} onChange={(e) => setCount(e.target.value)} />
-          </label>
-        </div>}
-        <label>Columns to export
-          <Select value={columnScope} onChange={(e) => setColumnScope(e.target.value)} disabled={busy}>
-            <option value="all">All available columns</option>
-            <option value="visible">Current table columns</option>
-          </Select>
-        </label>
-        <label>Separator
-          <Select value={delimiter} onChange={(e) => setDelimiter(e.target.value as NonNullable<CsvOptions["delimiter"]>)} disabled={busy}>
-            <option value=",">Comma (,)</option>
-            <option value=";">Semicolon (;)</option>
-            <option value={"\t"}>Tab</option>
-          </Select>
-        </label>
-        <label className="check"><input type="checkbox" checked={headers} disabled={busy}
-          onChange={(e) => setHeaders(e.target.checked)} />Include column headers</label>
-        <p className="export-summary" role="status">{valid
-          ? `${amount.toLocaleString()} data rows · ${keys.length} columns · ${currency} · rows ${first.toLocaleString()}–${(first + amount - 1).toLocaleString()}`
-          : "Enter a whole-number row range within the matching results."}</p>
-        {error && <p role="alert">{error}</p>}
+        <div className="export-header">
+          <h2 id="export-title">Export {mode.toLowerCase()} to CSV</h2>
+          <p className="muted">{rows.length.toLocaleString()} matching {mode.toLowerCase()}. Rows follow the current filters and sort order.</p>
+        </div>
+        <div className="export-body">
+          <fieldset className="export-group">
+            <legend>Scope</legend>
+            <label>Rows to export
+              <Select value={scope} onChange={(e) => setScope(e.target.value)} disabled={busy}>
+                <option value="all">All matching rows</option>
+                <option value="range">Custom row range</option>
+              </Select>
+            </label>
+            {scope === "range" && <div className="export-range">
+              <label>Start at row
+                <input type="number" min="1" max={rows.length} step="1" required value={start}
+                  disabled={busy} onChange={(e) => setStart(e.target.value)} />
+              </label>
+              <label>Number of rows
+                <input type="number" min="1" max={Math.max(0, rows.length - Number(start) + 1)} step="1" required
+                  value={count} disabled={busy} onChange={(e) => setCount(e.target.value)} />
+              </label>
+            </div>}
+          </fieldset>
+          <fieldset className="export-group">
+            <legend>Format</legend>
+            <label>Columns to export
+              <Select value={columnScope} onChange={(e) => setColumnScope(e.target.value)} disabled={busy}>
+                <option value="all">All available columns</option>
+                <option value="visible">Current table columns</option>
+              </Select>
+            </label>
+            <label>Separator
+              <Select value={delimiter} onChange={(e) => setDelimiter(e.target.value as NonNullable<CsvOptions["delimiter"]>)} disabled={busy}>
+                <option value=",">Comma (,)</option>
+                <option value=";">Semicolon (;)</option>
+                <option value={"\t"}>Tab</option>
+              </Select>
+            </label>
+            <label className="check"><input type="checkbox" checked={headers} disabled={busy}
+              onChange={(e) => setHeaders(e.target.checked)} />Include column headers</label>
+          </fieldset>
+          <p className={"export-summary" + (valid ? "" : " is-invalid")} role="status">{valid
+            ? `${amount.toLocaleString()} data rows · ${keys.length} columns · ${currency} · rows ${first.toLocaleString()}–${(first + amount - 1).toLocaleString()}`
+            : "Enter a whole-number row range within the matching results."}</p>
+          {error && <p className="export-error" role="alert">{error}</p>}
+        </div>
         <div className="export-actions">
           <button type="button" onClick={onClose} disabled={busy}>Cancel</button>
           <button type="submit" disabled={!valid || busy}>{busy ? "Saving…" : "Save CSV"}</button>

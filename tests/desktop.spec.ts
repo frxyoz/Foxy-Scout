@@ -680,3 +680,122 @@ test('staff summary displays dash for incomplete data and preserves complete ave
  const medical=summary.locator('span').filter({hasText:'Medical average'});
  await expect(medical.locator('strong')).toHaveText('0.0');
 });
+
+test('settings, menu, export, shortcuts and About work across light, night and narrow viewports with focus return',async({page})=>{
+ const notClipped=async(locator:ReturnType<Page['locator']>,viewport:{width:number;height:number})=>{
+  const box=(await locator.boundingBox())!;
+  expect(box.x).toBeGreaterThanOrEqual(-1);
+  expect(box.y).toBeGreaterThanOrEqual(-1);
+  expect(box.x+box.width).toBeLessThanOrEqual(viewport.width+1);
+  expect(box.y+box.height).toBeLessThanOrEqual(viewport.height+1);
+ };
+
+ await page.setViewportSize({width:1280,height:800});
+ await setup(page);
+
+ // Light export dialog with custom range controls, validation summary and cancel
+ const exportButton=page.getByRole('button',{name:'Export CSV',exact:true});
+ await exportButton.click();
+ const exportDialog=page.getByRole('dialog');
+ await expect(exportDialog).toBeVisible();
+ await expect(exportDialog).toContainText('Export players to CSV');
+ await exportDialog.getByLabel('Rows to export').selectOption('range');
+ await exportDialog.getByLabel('Start at row').fill('2');
+ await exportDialog.getByLabel('Number of rows').fill('3');
+ const summary=exportDialog.locator('.export-summary');
+ await expect(summary).toContainText('3 data rows');
+ await expect(summary).toContainText('rows 2–4');
+ await notClipped(exportDialog,{width:1280,height:800});
+ await notClipped(exportDialog.getByRole('button',{name:'Save CSV',exact:true}),{width:1280,height:800});
+ await page.screenshot({path:'scratch/ui/export.png',animations:'disabled'});
+ await exportDialog.getByRole('button',{name:'Cancel',exact:true}).click();
+ await expect(exportDialog).toHaveCount(0);
+ await expect(exportButton).toBeFocused();
+
+ // About view readability and return to players
+ const aboutButton=page.getByRole('button',{name:'About Foxy Scout',exact:true});
+ await aboutButton.click();
+ const about=page.locator('.about');
+ await expect(about).toBeVisible();
+ await expect(about.getByRole('heading',{name:'About Foxy Scout',exact:true})).toBeVisible();
+ await expect(about.locator('.about-card')).toHaveCount(4);
+ await page.screenshot({path:'scratch/ui/about.png',animations:'disabled'});
+ await page.getByRole('button',{name:'Back to players'}).click();
+ await expect(page.getByRole('heading',{name:'Player scouting',exact:true})).toBeVisible();
+
+ // Settings in night theme with selected states and currency controls
+ const settingsButton=page.getByRole('button',{name:'Settings',exact:true});
+ await settingsButton.click();
+ const panel=page.getByRole('region',{name:'Settings',exact:true});
+ await expect(panel).toBeVisible();
+ await panel.getByLabel('Appearance',{exact:true}).selectOption('dark');
+ await expect(page.locator('html')).toHaveAttribute('data-theme','night');
+ await panel.getByLabel('Table density',{exact:true}).selectOption('compact');
+ await panel.getByLabel('Currency',{exact:true}).selectOption('USD');
+ await notClipped(panel,{width:1280,height:800});
+ await page.screenshot({path:'scratch/ui/settings-night.png',animations:'disabled'});
+ await page.keyboard.press('Escape');
+ await expect(panel).toHaveCount(0);
+ await expect(settingsButton).toBeFocused();
+
+ // Menu opens with focused quit action and Escape closes without quitting
+ await page.evaluate(()=>{
+  const original=(window as any).__TAURI_INTERNALS__.invoke;
+  (window as any).__quitCalled=false;
+  (window as any).__TAURI_INTERNALS__.invoke=async(command:string,args:any)=>{
+   if(command==='quit_app'){(window as any).__quitCalled=true;return;}
+   return original(command,args);
+  };
+ });
+ const menuButton=page.getByRole('button',{name:'More app actions',exact:true});
+ await menuButton.click();
+ const menu=page.locator('#app-actions');
+ const quit=page.getByRole('button',{name:'Quit Foxy Scout',exact:true});
+ await expect(menu).toBeVisible();
+ await expect(quit).toBeFocused();
+ await notClipped(menu,{width:1280,height:800});
+ await page.screenshot({path:'scratch/ui/menu.png',animations:'disabled'});
+ await page.keyboard.press('Escape');
+ await expect(menu).toHaveCount(0);
+ await expect(menuButton).toBeFocused();
+ expect(await page.evaluate(()=>(window as any).__quitCalled)).toBe(false);
+
+ // Shortcut guide grouped hierarchy, column list, close and focus return
+ const helpButton=page.getByRole('button',{name:'Keyboard shortcuts',exact:true});
+ await helpButton.click();
+ const shortcuts=page.getByRole('dialog',{name:'Keyboard shortcuts',exact:true});
+ await expect(shortcuts).toBeVisible();
+ await expect(shortcuts.locator('section')).toHaveCount(3);
+ await expect(shortcuts.locator('.shortcut-columns li')).toHaveCount(9);
+ const closeShortcuts=shortcuts.getByRole('button',{name:'Close keyboard shortcuts',exact:true});
+ await notClipped(shortcuts,{width:1280,height:800});
+ await notClipped(closeShortcuts,{width:1280,height:800});
+ await page.screenshot({path:'scratch/ui/shortcuts.png',animations:'disabled'});
+ await closeShortcuts.click();
+ await expect(shortcuts).toHaveCount(0);
+ await expect(helpButton).toBeFocused();
+
+ // Narrow night viewport: export dialog fits with no clipped controls, and Escape returns focus
+ await page.setViewportSize({width:420,height:640});
+ await exportButton.scrollIntoViewIfNeeded();
+ await exportButton.click();
+ await expect(exportDialog).toBeVisible();
+ await exportDialog.getByLabel('Rows to export').selectOption('range');
+ await notClipped(exportDialog,{width:420,height:640});
+ await notClipped(exportDialog.getByRole('button',{name:'Save CSV',exact:true}),{width:420,height:640});
+ await notClipped(exportDialog.getByRole('button',{name:'Cancel',exact:true}),{width:420,height:640});
+ await page.screenshot({path:'scratch/ui/export-night.png',animations:'disabled'});
+ await page.keyboard.press('Escape');
+ await expect(exportDialog).toHaveCount(0);
+ await expect(exportButton).toBeFocused();
+
+ // Short viewport: settings panel scrolls and stays inside bounds
+ await page.setViewportSize({width:420,height:400});
+ await settingsButton.click();
+ await expect(panel).toBeVisible();
+ await notClipped(panel,{width:420,height:400});
+ const contentOverflow=await panel.locator('.settings-panel-content').evaluate(el=>getComputedStyle(el).overflowY);
+ expect(contentOverflow).toBe('auto');
+ await page.keyboard.press('Escape');
+ await expect(settingsButton).toBeFocused();
+});
