@@ -75,7 +75,7 @@ export function NotebookPanel({model,path,players,activeList,onListChange,tag,on
      <div className="notebook-actions">
       <button disabled={!listName.trim()}>Create shortlist</button>
       <button type="button" disabled={!list||!listName.trim()||listName.trim()===list.name} onClick={()=>{if(list)model.update(book=>({...book,lists:book.lists.map(item=>item.id===list.id?{...item,name:validNotebookName(listName,book.lists,item.id)}:item)}),'Shortlist renamed.');}}>Rename shortlist</button>
-      <button type="button" disabled={!list} onClick={()=>{if(list&&model.update(book=>({...book,lists:book.lists.filter(item=>item.id!==list.id)}),'Shortlist deleted. Player notes were kept.')){onListChange('');setListName('');}}}>Delete shortlist</button>
+      <button type="button" className="notebook-danger" disabled={!list} onClick={()=>{if(list&&model.update(book=>({...book,lists:book.lists.filter(item=>item.id!==list.id)}),'Shortlist deleted. Player notes were kept.')){onListChange('');setListName('');}}}>Delete shortlist</button>
      </div>
     </form>
     {list&&<div className="notebook-members">
@@ -105,7 +105,7 @@ export function PlayerNotebook({row,model}: {row:Row;model:NotebookModel}) {
     <label>Add to shortlist<Select aria-label="Add to shortlist" value={target} onChange={e=>setTarget(e.target.value)}>{book.lists.map(list=><option key={list.id} value={list.id}>{list.name}</option>)}</Select></label>
     <button type="button" disabled={!book.lists.some(list=>list.id===target)||book.lists.find(list=>list.id===target)?.players.includes(id)} onClick={()=>model.update(book=>({...book,lists:book.lists.map(list=>list.id===target?addPlayers(list,[id]):list)}),'Player added to shortlist.')}>Add player</button>
    </div>:<p className="filter-hint">Create a shortlist on the player list to save this player.</p>}
-   <div className="notebook-actions">{book.lists.filter(list=>list.players.includes(id)).map(list=><button key={list.id} type="button" aria-label={`Remove ${row.Name} from ${list.name}`} onClick={()=>model.update(book=>({...book,lists:book.lists.map(item=>item.id===list.id?{...item,players:item.players.filter(value=>value!==id)}:item)}),'Player removed from shortlist.')}>{list.name} · Remove</button>)}</div>
+   <div className="notebook-actions">{book.lists.filter(list=>list.players.includes(id)).map(list=><button key={list.id} className="notebook-chip" type="button" aria-label={`Remove ${row.Name} from ${list.name}`} onClick={()=>model.update(book=>({...book,lists:book.lists.map(item=>item.id===list.id?{...item,players:item.players.filter(value=>value!==id)}:item)}),'Player removed from shortlist.')}>{list.name} · Remove</button>)}</div>
    <form onSubmit={e=>{e.preventDefault();try{
     const parsed=parseTags(tags);
     if(model.update(book=>{const notes={...book.notes};if(!note.trim()&&!parsed.length)delete notes[String(id)];else notes[String(id)]={note,tags:parsed};return {...book,notes};},'Player notes saved.')){setTags(parsed.join(', '));setError('');}
@@ -115,7 +115,7 @@ export function PlayerNotebook({row,model}: {row:Row;model:NotebookModel}) {
     <label htmlFor={`${fieldId}-tags`}>Tags (comma-separated)</label>
     <input id={`${fieldId}-tags`} value={tags} aria-invalid={!!error} aria-describedby={error?`${fieldId}-error`:undefined} onChange={e=>{setTags(e.target.value);setError('');}} placeholder="e.g. Priority, Loan option" />
     {error&&<p id={`${fieldId}-error`} role="alert" className="filter-error">{error}</p>}
-    <div className="notebook-actions"><button>Save notes</button>{unsaved&&<span className="filter-hint">Unsaved notes</span>}</div>
+    <div className="notebook-actions"><button className={unsaved?'primary':undefined}>Save notes</button>{unsaved&&<span className="notebook-unsaved">Unsaved notes</span>}</div>
    </form>
    <p role="status" className="notebook-status">{model.message}</p>
    {model.error&&<p role="alert" className="filter-error">{model.error}</p>}

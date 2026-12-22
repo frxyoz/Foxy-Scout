@@ -147,3 +147,149 @@ test('player comparison retains scenario-adjusted prices alongside staff compari
  const sale=page.locator('.comparison tr').filter({has:page.getByRole('rowheader',{name:'Sale Value',exact:true})});
  await expect(sale.locator('.money-cell').first()).toHaveAttribute('aria-label','$200,000');
 });
+
+test('player and staff reports format missing metrics as dash and keep layout readable',async({page})=>{
+ const data=structuredClone(fixture);
+ data.players.push({
+  ...data.players[0],
+  UID:199,
+  Name:'Sparse Prospect',
+  MarketValue:null,
+  MarketValueLo:null,
+  MarketValueHi:null,
+  SaleValue:null,
+  Height:null,
+  Weight:null,
+  LeftFoot:null,
+  RightFoot:null,
+  Foot:null,
+  Contract:null,
+  Club:'',
+ });
+ data.staff.push({
+  ...data.staff[0],
+  uid:9003,
+  name:'Sparse Coach',
+  age:40,
+  ca:null,
+  pa:null,
+  nation:'',
+  attributes:{...data.staff[0].attributes,'Judging Player Potential':null},
+ });
+ await setup(page);
+ await page.unroute('**/__scout_fixture');
+ await page.route('**/__scout_fixture',route=>route.fulfill({json:data}));
+ const save=page.locator('aside > details').first();
+ await save.locator('summary').first().click();
+ await load(page);
+
+ await page.setViewportSize({width:1280,height:860});
+ await page.getByRole('row',{name:'Open Alex [Young]',exact:true}).click();
+ await expect(page.locator('article.report')).toBeVisible();
+ await expect(page.locator('.profile-heading h2')).toHaveText('Alex [Young]');
+ await expect(page.locator('.attribute-group')).toHaveCount(6);
+ await expect(page.locator('.pitch')).toBeVisible();
+ expect(await page.evaluate(()=>document.documentElement.scrollWidth<=window.innerWidth+1)).toBe(true);
+ await page.screenshot({path:'scratch/ui/player-report.png'});
+ await page.keyboard.press('Escape');
+ await expect(page.getByRole('heading',{name:'Player scouting',exact:true})).toBeVisible();
+
+ for(const label of ['Player age minimum','Player age maximum','Current ability minimum','Current ability maximum','Potential ability minimum','Potential ability maximum']){
+  const input=page.getByLabel(label,{exact:true});
+  if(await input.isVisible())await input.fill('');
+ }
+ await page.getByRole('button',{name:'Apply filters',exact:true}).click();
+ await page.getByRole('row',{name:'Open Sparse Prospect',exact:true}).click();
+ const playerReport=await page.locator('article.report').innerText();
+ expect(playerReport).not.toMatch(/undefined|NaN|\bnull\b/);
+ await expect(page.locator('.metrics strong').nth(0)).toContainText('135');
+ await expect(page.locator('.metrics strong').nth(2)).toHaveText('-');
+ await expect(page.locator('.metrics strong').nth(3)).toHaveText('-');
+ expect(await page.evaluate(()=>document.documentElement.scrollWidth<=window.innerWidth+1)).toBe(true);
+ await page.keyboard.press('Escape');
+
+ await page.getByRole('button',{name:'Staff',exact:true}).click();
+ await page.getByRole('row',{name:'Open Example Coach',exact:true}).click();
+ await expect(page.locator('article.report')).toBeVisible();
+ await expect(page.locator('.metrics strong').nth(0)).toContainText('160');
+ await expect(page.locator('.metrics strong').nth(2)).toContainText('15');
+ expect(await page.evaluate(()=>document.documentElement.scrollWidth<=window.innerWidth+1)).toBe(true);
+ await page.screenshot({path:'scratch/ui/staff-report.png'});
+ await page.keyboard.press('Escape');
+
+ await page.getByRole('row',{name:'Open Sparse Coach',exact:true}).click();
+ const staffReport=await page.locator('article.report').innerText();
+ expect(staffReport).not.toMatch(/undefined|NaN|\bnull\b/);
+ await expect(page.locator('.metrics strong').nth(0)).toHaveText('-');
+ await expect(page.locator('.metrics strong').nth(1)).toHaveText('-');
+ await expect(page.locator('.metrics strong').nth(3)).toHaveText('-');
+ await page.keyboard.press('Escape');
+ await expect(page.getByRole('heading',{name:'Staff scouting',exact:true})).toBeVisible();
+});
+
+test('notebook editor and shortlist panel capture readable hierarchy',async({page})=>{
+ await setup(page);
+ await page.setViewportSize({width:1280,height:860});
+ await createBook(page,'Career Notebook');
+ await page.getByLabel('Shortlist name',{exact:true}).fill('Priority targets');
+ await page.getByRole('button',{name:'Create shortlist',exact:true}).click();
+ await page.getByRole('button',{name:'Remove filter: Shortlist: Priority targets',exact:true}).click();
+ await page.getByRole('row',{name:'Open Alex [Young]',exact:true}).click();
+ await page.getByRole('button',{name:'Add player',exact:true}).click();
+ await page.getByLabel('Player notes',{exact:true}).fill('Strong pressing forward with room to grow.');
+ await page.getByLabel('Tags (comma-separated)',{exact:true}).fill('Priority, U21 target');
+ await page.getByRole('button',{name:'Save notes',exact:true}).click();
+ await expect(page.locator('.player-notebook')).toContainText('Player notes saved.');
+ await page.screenshot({path:'scratch/ui/player-notes.png'});
+ await page.keyboard.press('Escape');
+ await panel(page);
+ await page.getByLabel('Shortlist view',{exact:true}).selectOption({label:'Priority targets (1)'});
+ await expect(page.locator('.notebook-members')).toBeVisible();
+ expect(await page.evaluate(()=>document.documentElement.scrollWidth<=window.innerWidth+1)).toBe(true);
+ await page.screenshot({path:'scratch/ui/shortlists.png'});
+});
+
+test('comparison views align categories, highlight best values and avoid page overflow at narrow width',async({page})=>{
+ const data=structuredClone(fixture);
+ data.players[2].Name='Jo Very Long Midfielder Name For Overflow Testing';
+ data.staff=[
+  ...data.staff,
+  {...data.staff[0],uid:9002,name:'Second Coach With A Long Name',ca:null,pa:170,attributes:{...data.staff[0].attributes,Attacking:18}},
+ ];
+ await setup(page);
+ await page.unroute('**/__scout_fixture');
+ await page.route('**/__scout_fixture',route=>route.fulfill({json:data}));
+ const save=page.locator('aside > details').first();
+ await save.locator('summary').first().click();
+ await load(page);
+
+ await page.setViewportSize({width:1280,height:860});
+ await page.getByLabel('Compare',{exact:true}).check();
+ await rows(page).nth(0).click();
+ await rows(page).nth(1).click();
+ await rows(page).nth(2).click();
+ await page.getByRole('button',{name:'Compare selected',exact:true}).click();
+ await expect(page.getByRole('heading',{name:'Compare players',exact:true})).toBeVisible();
+ await expect(page.locator('.comparison-bars')).toBeVisible();
+ await expect(page.locator('table.comparison td.strong').first()).toBeVisible();
+ expect(await page.evaluate(()=>document.documentElement.scrollWidth<=window.innerWidth+1)).toBe(true);
+ await page.screenshot({path:'scratch/ui/player-compare.png'});
+ await page.getByRole('button',{name:'Technical',exact:true}).click();
+ await expect(page.locator('table.comparison')).toContainText('Finishing');
+ await page.keyboard.press('Escape');
+ await expect(page.getByRole('heading',{name:'Player scouting',exact:true})).toBeVisible();
+
+ await page.getByRole('button',{name:'Staff',exact:true}).click();
+ await page.setViewportSize({width:620,height:900});
+ await page.getByLabel('Compare',{exact:true}).check();
+ await rows(page).nth(0).click();
+ await rows(page).nth(1).click();
+ await page.getByRole('button',{name:'Compare selected',exact:true}).click();
+ await expect(page.getByRole('heading',{name:'Compare staff',exact:true})).toBeVisible();
+ const compareText=await page.locator('.comparison-bars').innerText();
+ expect(compareText).not.toMatch(/undefined|NaN|\bnull\b/);
+ expect(await page.evaluate(()=>document.documentElement.scrollWidth<=window.innerWidth+1)).toBe(true);
+ await page.screenshot({path:'scratch/ui/staff-compare.png'});
+ await page.keyboard.press('Escape');
+ await expect(page.getByRole('heading',{name:'Staff scouting',exact:true})).toBeVisible();
+});

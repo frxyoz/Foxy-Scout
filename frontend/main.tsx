@@ -52,8 +52,18 @@ type Snapshot = {
   elapsed_ms: number;
 };
 const hadCurrencyPreference = localStorage.getItem("foxy-currency") !== null;
+const isFiniteNumber = (v: unknown): v is number =>
+  typeof v === "number" && Number.isFinite(v);
 const text = (v: any) =>
-  v === null || v === undefined || v === "" ? "-" : String(v);
+  v === null || v === undefined || v === "" || (typeof v === "number" && !Number.isFinite(v))
+    ? "-"
+    : String(v);
+const formatOutOf = (v: unknown, max: number) =>
+  isFiniteNumber(v) ? `${v} / ${max}` : "-";
+const formatRatio = (v: unknown, max: number) =>
+  isFiniteNumber(v) ? `${v}/${max}` : "-";
+const formatUnit = (v: unknown, unit: string) =>
+  isFiniteNumber(v) && (unit !== "kg" || v > 0) ? `${v} ${unit}` : "-";
 function staffGroupAverage(list: Row[], groupName: string): string {
   if (!list.length) return "-";
   const keys = staffGroups[groupName];
@@ -693,7 +703,11 @@ function Report({
 }) {
   const [sg, setSg] = useSaved("foxy-staff-report-group", "Coaching");
   const money = (v: any) =>
-    v == null ? "-" : symbol + Math.round(v * factor).toLocaleString("en-US");
+    !isFiniteNumber(v) ? "-" : symbol + Math.round(v * factor).toLocaleString("en-US");
+  const moneyRange = (lo: unknown, hi: unknown) =>
+    !isFiniteNumber(lo) && !isFiniteNumber(hi) ? "-" : `${money(lo)} – ${money(hi)}`;
+  const footPair = (left: unknown, right: unknown) =>
+    text(left) === "-" && text(right) === "-" ? "-" : `${text(left)} / ${text(right)}`;
   const clauses = String(row.ReleaseClauses || "None decoded").replace(
     /\$([\d,]+)/g,
     (_, n) => money(+n.replaceAll(",", "")),
@@ -724,28 +738,33 @@ function Report({
   return (
     <article className="report">
       <div className="profile-heading">
-        <div>
+        <div className="profile-identity">
           <h2>{row.Name}</h2>
-          <p>
-            {[row.Club, row.Nation, "Age " + row.Age, row.BestPos]
+          <p className="profile-meta">
+            {[
+              row.Club,
+              row.Nation,
+              isFiniteNumber(row.Age) ? "Age " + row.Age : null,
+              row.BestPos,
+            ]
               .filter(Boolean)
-              .join(" · ")}
+              .join(" · ") || "-"}
           </p>
         </div>
         <div className="metrics">
           {(staff
             ? [
-                ["Staff ability", row.CA + " / 200"],
-                ["Potential ability", row.PA + " / 200"],
-                ["Judging ability", row["Judging Player Ability"] + " / 20"],
+                ["Staff ability", formatOutOf(row.CA, 200)],
+                ["Potential ability", formatOutOf(row.PA, 200)],
+                ["Judging ability", formatOutOf(row["Judging Player Ability"], 20)],
                 [
                   "Judging potential",
-                  row["Judging Player Potential"] + " / 20",
+                  formatOutOf(row["Judging Player Potential"], 20),
                 ],
               ]
             : [
-                ["Current ability", row.CA + " / 200"],
-                ["Potential ability", row.PA + " / 200"],
+                ["Current ability", formatOutOf(row.CA, 200)],
+                ["Potential ability", formatOutOf(row.PA, 200)],
                 ["Market Value", money(row.MarketValue)],
                 ["Sale Value", money(row.SaleValue)],
               ]
@@ -813,15 +832,15 @@ function Report({
                 title="Personality"
               />
             </div>
-            <section>
+            <section className="positions-panel">
               <h3>Positions & roles</h3>
               <Pitch row={row} />
               <Details
                 items={[
                   ["Best role", row.Role],
-                  ["Current fit", row.RoleRtg + "/100"],
+                  ["Current fit", formatRatio(row.RoleRtg, 100)],
                   ["Potential role", row.PotRole],
-                  ["Potential fit", row.PotRtg + "/100"],
+                  ["Potential fit", formatRatio(row.PotRtg, 100)],
                 ]}
               />
               <dl className="position-list">
@@ -887,7 +906,7 @@ function Report({
                   ["Weekly wage", money(row.WeeklyWage)],
                   [
                     "Market value range",
-                    money(row.MarketValueLo) + " – " + money(row.MarketValueHi),
+                    moneyRange(row.MarketValueLo, row.MarketValueHi),
                   ],
                   ["Sale value", money(row.SaleValue)],
                   ["Sale value basis", row.SaleValueBasis],
@@ -902,15 +921,15 @@ function Report({
               <Details
                 items={[
                   ["Born", row.DoB],
-                  ["Height", row.Height + " cm"],
-                  ["Weight", row.Weight ? row.Weight + " kg" : "-"],
+                  ["Height", formatUnit(row.Height, "cm")],
+                  ["Weight", formatUnit(row.Weight, "kg")],
                   [
                     "Preferred foot",
                     (
                       { L: "Left", R: "Right", E: "Either", B: "Either" } as Row
                     )[row.Foot],
                   ],
-                  ["Left / right foot", row.LeftFoot + " / " + row.RightFoot],
+                  ["Left / right foot", footPair(row.LeftFoot, row.RightFoot)],
                   ["Personality", row.Personality],
                   ["Reputation", row.Rep],
                   ["Unique ID", row.UID],
@@ -966,7 +985,7 @@ function Comparison({
           ]
         : groups[group] || [];
   return (
-    <section>
+    <section className="compare-view">
       <h2>Compare {staff ? "staff" : "players"}</h2>
       <Tabs
         label="Compare category"
@@ -975,30 +994,44 @@ function Comparison({
         onChange={setGroup}
       />
       {group === "Overview" && (
-        <div className="comparison-bars">
-          {rows.map((r) => (
-            <div key={r.UID}>
-              <span>{r.Name}</span>
-              <div>
-                <i style={{ width: r.CA / 2 + "%" }} title={"CA " + r.CA} />
-                <b style={{ width: r.PA / 2 + "%" }} title={"PA " + r.PA} />
-              </div>
-              <small>
-                {r.CA} CA · {r.PA} PA
-              </small>
-            </div>
-          ))}
-        </div>
+        <>
+          <div className="compare-legend" aria-hidden="true">
+            <span><i className="swatch-ca" />CA (current)</span>
+            <span><i className="swatch-pa" />PA (potential)</span>
+          </div>
+          <div className="comparison-bars">
+            {rows.map((r) => {
+              const caPct = isFiniteNumber(r.CA) ? Math.max(0, Math.min(100, r.CA / 2)) : 0;
+              const paPct = isFiniteNumber(r.PA) ? Math.max(0, Math.min(100, r.PA / 2)) : 0;
+              return (
+                <div key={r.UID}>
+                  <span className="compare-name" title={r.Name}>{r.Name}</span>
+                  <div className="compare-track">
+                    <div className="compare-bar-row">
+                      <i style={{ width: caPct + "%" }} title={isFiniteNumber(r.CA) ? "CA " + r.CA : "CA -"} />
+                    </div>
+                    <div className="compare-bar-row">
+                      <b style={{ width: paPct + "%" }} title={isFiniteNumber(r.PA) ? "PA " + r.PA : "PA -"} />
+                    </div>
+                  </div>
+                  <small>
+                    {isFiniteNumber(r.CA) ? r.CA : "-"} CA · {isFiniteNumber(r.PA) ? r.PA : "-"} PA
+                  </small>
+                </div>
+              );
+            })}
+          </div>
+        </>
       )}
       <div className="compare-scroll">
         <table className="comparison">
           <thead>
             <tr>
-              <th>Metric</th>
+              <th scope="col">Metric</th>
               {rows.map((r) => (
-                <th key={r.UID}>
-                  {r.Name}
-                  <small>{r.Club}</small>
+                <th scope="col" key={r.UID}>
+                  <span className="compare-col-name">{r.Name}</span>
+                  {r.Club ? <small>{r.Club}</small> : null}
                 </th>
               ))}
             </tr>
@@ -1007,7 +1040,7 @@ function Comparison({
             {keys.map((k) => {
               const vals = rows
                 .map((r) => r[k])
-                .filter((x) => typeof x === "number");
+                .filter(isFiniteNumber);
               const lower = [
                 "Age",
                 "SaleValue",
@@ -1017,27 +1050,31 @@ function Comparison({
                 "InjP",
                 "Contr",
               ].includes(k);
-              const best = lower ? Math.min(...vals) : Math.max(...vals);
+              const best = vals.length ? (lower ? Math.min(...vals) : Math.max(...vals)) : null;
               const different = new Set(vals).size > 1;
               return (
                 <tr key={k}>
-                  <th>{names[k] || labels[k] || k}</th>
-                  {rows.map((r) => (
-                    <td
-                      key={r.UID}
-                      className={different && r[k] === best ? "strong" : ""}
-                    >
-                      {isMoney(k) ? (
-                        <MoneyCell
-                          value={r[k]}
-                          factor={factor}
-                          symbol={symbol}
-                        />
-                      ) : (
-                        text(r[k])
-                      )}
-                    </td>
-                  ))}
+                  <th scope="row">{names[k] || labels[k] || k}</th>
+                  {rows.map((r) => {
+                    const isBest = different && best !== null && isFiniteNumber(r[k]) && r[k] === best;
+                    return (
+                      <td
+                        key={r.UID}
+                        className={isBest ? "strong compare-best" : ""}
+                      >
+                        {isMoney(k) ? (
+                          <MoneyCell
+                            value={r[k]}
+                            factor={factor}
+                            symbol={symbol}
+                          />
+                        ) : (
+                          text(r[k])
+                        )}
+                        {isBest && <span className="sr-only"> (best)</span>}
+                      </td>
+                    );
+                  })}
                 </tr>
               );
             })}
