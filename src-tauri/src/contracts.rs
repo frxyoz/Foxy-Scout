@@ -370,7 +370,31 @@ pub fn extract_contracts_at_date(data: &[u8], records: &mut [Value], fm_version:
         if hi <= lo {
             continue;
         }
-        if let Some(anchor) = find_anchor(data, lo, hi) {
+        // Long FM24 histories can push the contract beyond the normal scan.
+        // The preceding person header carries the previous sequential index.
+        // Never borrow a nearby person's contract when a boundary is missing.
+        let mut limit = hi;
+        let anchor = find_anchor(data, lo, hi).or_else(|| {
+            if fm_version != 24 || unregistered { return None; }
+            let owner = u32_at(data, off.checked_sub(19)?)?.checked_add(1)?;
+            let team = u32_at(data, off + club_off)?;
+            let end = rec["obj_end"].as_u64().filter(|&n| n > 0)
+                .map_or(data.len(), |n| n as usize);
+            limit = offsets.get(j).copied().unwrap_or(data.len())
+                .min(end).min(off + 65_536).min(data.len());
+            let mut cursor = hi.saturating_sub(47).max(lo);
+            while let Some(candidate) = find_anchor(data, cursor, limit) {
+                if let Some(tag) = registration_tag(data, candidate, limit) {
+                    if u32_at(data, tag + 5) == Some(owner) && u32_at(data, tag + 9) == Some(team) {
+                        return Some(candidate);
+                    }
+                }
+                cursor = candidate + 1;
+            }
+            None
+        });
+        if let Some(anchor) = anchor {
+            let hi = limit;
             let out = read_contract(data, anchor, hi, fm_version);
             if !unregistered {
                 for (k, v) in out.as_object().unwrap() { rec[k] = v.clone() }
@@ -428,6 +452,24 @@ mod tests {
         data[tag + 21..tag + 24].copy_from_slice(&[1, 0, 0]);
         tag
     }
+    #[test]
+    fn long_history_requires_matching_person_and_club() {
+        let mut data = vec![0; 26000];
+        data[81..85].copy_from_slice(&41u32.to_le_bytes());
+        data[115..119].copy_from_slice(&9u32.to_le_bytes());
+        for (at, owner, team) in [(19000, 43, 9), (20000, 42, 8), (22000, 42, 9)] {
+            terms_fixture(&mut data, at, 1);
+            registration_fixture(&mut data, at, owner, team);
+        }
+        let mut rows = [json!({"offset":100}), json!({"offset":25000})];
+        extract_contracts_v2(&data, &mut rows, 24, 2034);
+        assert_eq!(rows[0]["contract_offset"], 22000);
+        assert_eq!(rows[0]["wage"], 55);
+        rows[0]["obj_end"] = json!(21500);
+        extract_contracts_v2(&data, &mut rows, 24, 2034);
+        assert!(rows[0]["contract_offset"].is_null());
+    }
+
     fn youth_fixture() -> (Vec<u8>, Vec<Value>, usize) {
         let mut data = vec![0; 1000];
         data[15..19].copy_from_slice(&7u32.to_le_bytes());

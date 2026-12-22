@@ -10,7 +10,7 @@ use std::{
     time::{Instant, UNIX_EPOCH},
 };
 
-const SCHEMA: &str = "foxy-agreed-professional-terms-v12";
+const SCHEMA: &str = "foxy-long-contracts-v13";
 #[derive(Serialize, Deserialize, Debug)]
 pub struct Snapshot {
     pub players: Vec<Value>,
