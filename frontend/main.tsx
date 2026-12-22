@@ -1038,6 +1038,7 @@ function App() {
     [force, setForce] = useState(false),
     [busy, setBusy] = useState(false),
     [error, setError] = useState(""),
+    [loadFailed, setLoadFailed] = useState(false),
     [notice, setNotice] = useState(""),
     [mode, setMode] = useState("Players"),
     [views, setViews] = useState<Record<string, string>>({
@@ -1132,7 +1133,7 @@ function App() {
         setRecent(s);
         if (!path && s[0]) setPath(s[0]);
       })
-      .catch((e) => setError(String(e)));
+      .catch((e) => { setError(String(e)); setLoadFailed(false); });
   }, []);
   const players = snapshot?.players || [];
   const staff = useMemo(
@@ -1334,9 +1335,14 @@ function App() {
   }, [view, mode, shown.join(","), rows, sort, profileIndex, filters.sort, sfApplied.sort, cmp, selected, snapshot]);
   const setFilter = <K extends keyof Filters>(k: K, v: Filters[K]) =>
     setDraft((d) => ({ ...d, [k]: v }));
+  const setSourcePath = (next: string) => {
+    setPath(next);
+    setLoadFailed(false);
+  };
   async function load() {
     setBusy(true);
     setError("");
+    setLoadFailed(false);
     setNotice("Reading save and computing ratings…");
     try {
       const result = await invoke<Snapshot>("load_save", { path, force });
@@ -1351,6 +1357,7 @@ function App() {
       );
     } catch (e) {
       setError(String(e));
+      setLoadFailed(true);
       setNotice("");
     } finally {
       setBusy(false);
@@ -1359,9 +1366,10 @@ function App() {
   async function choose() {
     try {
       const p = await invoke<string | null>("choose_save");
-      if (p) setPath(p);
+      if (p) setSourcePath(p);
     } catch (e) {
       setError(String(e));
+      setLoadFailed(false);
     }
   }
   function select(r: Row) {
@@ -1748,7 +1756,7 @@ function App() {
         )}
       </aside>
       <main>
-        <AppHeader onAbout={() => setView("about")} onQuit={() => invoke("quit_app").catch(e => setError(String(e)))} settings={
+        <AppHeader onAbout={() => setView("about")} onQuit={() => invoke("quit_app").catch(e => { setError(String(e)); setLoadFailed(false); })} settings={
           <Preferences appearance={appearance} density={density} motion={motion} showRatingBars={showRatingBars} currency={currency} rate={rate}
             showKeybindBar={showKeybindBar} onShowKeybindBarChange={setShowKeybindBar} onShowShortcuts={() => setShortcutsOpen(true)}
             onAppearanceChange={setAppearance} onDensityChange={setDensity} onMotionChange={setMotion} onShowRatingBarsChange={setShowRatingBars}
@@ -1758,10 +1766,23 @@ function App() {
         }/>
         {error && (
           <div className="error" role="alert">
-            {error}
-            <button onClick={() => setError("")} aria-label="Dismiss error">
-              ×
-            </button>
+            <div className="error-body">
+              <svg className="error-icon" aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round">
+                <circle cx="12" cy="12" r="9" />
+                <path d="M12 8v5m0 3.5h.01" />
+              </svg>
+              <span>{error}</span>
+            </div>
+            <div className="error-actions">
+              {loadFailed && path.trim() && !busy && (
+                <button type="button" className="error-retry" onClick={load}>
+                  Retry load
+                </button>
+              )}
+              <button type="button" className="error-dismiss" onClick={() => { setError(""); setLoadFailed(false); }} aria-label="Dismiss error" title="Dismiss error">
+                ×
+              </button>
+            </div>
           </div>
         )}
         {busy && (
@@ -1857,10 +1878,25 @@ function App() {
           </section>
         ) : !snapshot ? (
           <div className="welcome">
-            <img src={logo} alt="Foxy Scout fox" />
-            <h1>Your next signing starts here.</h1>
-            <p>Choose a .fm save. FM24, FM26 and FM27 are detected automatically.</p>
-            <button onClick={choose}>Choose .fm file…</button>
+            <div className="welcome-card">
+              <div className="welcome-brand">
+                <img src={logo} alt="Foxy Scout fox" />
+                <div>
+                  <p className="welcome-eyebrow">Foxy Scout</p>
+                  <p className="welcome-subtitle">Read-only scouting for Football Manager</p>
+                </div>
+              </div>
+              <h1>Your next signing starts here.</h1>
+              <p className="welcome-guidance">Choose a .fm save to explore players and staff. FM24, FM26 and FM27 are detected automatically.</p>
+              <div className="welcome-actions">
+                <button className="primary welcome-action" onClick={choose} disabled={busy}>Choose .fm file…</button>
+              </div>
+              <ul className="welcome-notes">
+                <li><strong>Local &amp; safe</strong>Saves are read on your computer and never modified.</li>
+                <li><strong>Fast reloads</strong>Parsed snapshots stay cached until a save changes.</li>
+                <li><strong>Ready to compare</strong>Filter every attribute, rank roles, and export CSVs.</li>
+              </ul>
+            </div>
           </div>
         ) : view === "profile" && profile ? (
           <>

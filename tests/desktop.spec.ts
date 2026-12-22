@@ -206,13 +206,111 @@ test('money cells abbreviate only at narrow widths and retain full accessible va
  await expect(cell).toHaveAttribute('title','$123,456,789');
 });
 
+test('shell startup, choose/load, compact header, settings and error recovery',async({page})=>{
+ await page.setViewportSize({width:1280,height:800});
+ await page.route('**/__scout_fixture',route=>route.fulfill({json:fixture}));
+ await page.addInitScript(()=>{
+  let failOnce=false;
+  (window as any).__setFailNextLoad=(v:boolean)=>{failOnce=v;};
+  (window as any).__TAURI_INTERNALS__={invoke:async(command:string)=>{
+   if(command==='recent_saves'||command==='list_saves')return ['/fixtures/example.fm'];
+   if(command==='choose_save')return '/fixtures/example.fm';
+   if(command==='load_save'){
+    if(failOnce){failOnce=false;throw new Error('The save changed while loading. Finish saving in FM24 and load it again.');}
+    return fetch('/__scout_fixture').then(r=>r.json());
+   }
+   if(command==='load_preferences')return null;
+   if(command==='role_report')return {current:[],potential:[]};
+   if(command==='quit_app')return;
+   throw new Error('Unexpected command '+command);
+  }};
+ });
+ await page.goto('/');
+ const welcome=page.locator('.welcome');
+ await expect(welcome).toBeVisible();
+ await expect(welcome.locator('img[alt="Foxy Scout fox"]')).toBeVisible();
+ await expect(welcome.getByRole('heading',{name:'Your next signing starts here.',exact:true})).toBeVisible();
+ await expect(welcome.getByText(/FM24, FM26 and FM27/)).toBeVisible();
+ const chooseButton=welcome.getByRole('button',{name:'Choose .fm file…',exact:true});
+ await expect(chooseButton).toBeVisible();
+ const header=page.locator('header.app-header');
+ await expect(header).toBeVisible();
+ const headerBox=(await header.boundingBox())!;
+ expect(headerBox.height).toBeLessThanOrEqual(52);
+ await page.screenshot({path:'scratch/ui/welcome.png'});
+
+ await chooseButton.click();
+ await page.getByRole('button',{name:'Load save',exact:true}).click();
+ await expect(page.getByRole('heading',{name:'Player scouting',exact:true})).toBeVisible();
+ await expect(page.locator('.results tbody tr[aria-label]')).toHaveCount(6);
+ await page.screenshot({path:'scratch/ui/loaded.png'});
+
+ const settingsButton=page.getByRole('button',{name:'Settings',exact:true});
+ await settingsButton.click();
+ const panel=page.getByRole('region',{name:'Settings',exact:true});
+ await expect(panel).toBeVisible();
+ await expect(panel.getByLabel('Appearance',{exact:true})).toBeVisible();
+ await expect(panel.getByLabel('Table density',{exact:true})).toBeVisible();
+ await expect(panel.getByLabel('Currency',{exact:true})).toBeVisible();
+ await expect(panel).toHaveCSS('opacity','1');
+ await page.screenshot({path:'scratch/ui/settings.png',animations:'disabled'});
+ await page.keyboard.press('Escape');
+ await expect(panel).toHaveCount(0);
+ await expect(settingsButton).toBeFocused();
+
+ await page.evaluate(()=>{(window as any).__setFailNextLoad(true);});
+ await page.locator('aside details').first().locator('summary').first().click();
+ await page.getByRole('button',{name:'Load save',exact:true}).click();
+ const alert=page.getByRole('alert');
+ await expect(alert).toBeVisible();
+ await expect(alert).toContainText('Finish saving in FM24');
+ await expect(page.getByRole('button',{name:'Load save',exact:true})).toBeEnabled();
+ await expect(page.getByRole('button',{name:'Load save',exact:true})).toHaveCSS('opacity','1');
+ await expect(alert.getByRole('button',{name:'Retry load',exact:true})).toBeVisible();
+ await page.screenshot({path:'scratch/ui/error.png',animations:'disabled'});
+ await alert.getByRole('button',{name:'Dismiss error',exact:true}).click();
+ await expect(alert).toHaveCount(0);
+
+ await page.evaluate(()=>{(window as any).__setFailNextLoad(true);});
+ await page.getByRole('button',{name:'Load save',exact:true}).click();
+ await expect(alert).toContainText('Finish saving in FM24');
+ await alert.getByRole('button',{name:'Retry load',exact:true}).click();
+ await expect(alert).toHaveCount(0);
+ await expect(page.getByRole('heading',{name:'Player scouting',exact:true})).toBeVisible();
+});
+
 test('load failures show an actionable error and release the load button',async({page})=>{
  await setup(page);
  await page.evaluate(()=>{(window as any).__TAURI_INTERNALS__.invoke=async()=>{throw new Error('The save changed while loading. Finish saving in FM24 and load it again.');};});
  await page.locator('aside details').first().locator('summary').first().click();
  await page.getByRole('button',{name:'Load save',exact:true}).click();
  await expect(page.getByRole('alert')).toContainText('Finish saving in FM24');
+ await expect(page.getByRole('alert').getByRole('button',{name:'Retry load',exact:true})).toBeVisible();
  await expect(page.getByRole('button',{name:'Load save',exact:true})).toBeEnabled();
+});
+
+test('non-load errors with a populated save path do not offer Retry load',async({page})=>{
+ await setup(page);
+ await page.evaluate(()=>{
+  const original=(window as any).__TAURI_INTERNALS__.invoke;
+  (window as any).__TAURI_INTERNALS__.invoke=async(command:string,args:any)=>{
+   if(command==='choose_save')throw new Error('File picker cancelled or unavailable.');
+   if(command==='load_save')throw new Error('Failed to read save.');
+   return original(command,args);
+  };
+ });
+ await page.locator('aside details').first().locator('summary').first().click();
+ await page.getByRole('button',{name:'Choose .fm file…',exact:true}).click();
+ const alert=page.getByRole('alert');
+ await expect(alert).toContainText('File picker cancelled or unavailable.');
+ await expect(alert.getByRole('button',{name:'Retry load',exact:true})).toHaveCount(0);
+
+ await page.getByRole('button',{name:'Load save',exact:true}).click();
+ await expect(alert).toContainText('Failed to read save.');
+ await expect(alert.getByRole('button',{name:'Retry load',exact:true})).toBeVisible();
+
+ await page.getByLabel('Full path to .fm file',{exact:true}).fill('/fixtures/other.fm');
+ await expect(alert.getByRole('button',{name:'Retry load',exact:true})).toHaveCount(0);
 });
 
 test('CSV export supports sorted row ranges, table columns and validation',async({page})=>{
