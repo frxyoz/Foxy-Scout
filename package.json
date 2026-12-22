@@ -1,6 +1,6 @@
 {
   "name": "foxy-scout",
-  "version": "2.3.0",
+  "version": "2.4.0",
   "private": true,
   "type": "module",
   "scripts": {
@@ -12,7 +12,7 @@
     "test:e2e": "playwright test"
   },
   "dependencies": {
-    "@tauri-apps/api": "^2.9.0",
+    "@tauri-apps/api": "2.13.0",
     "react": "^19.2.0",
     "react-dom": "^19.2.0"
   },

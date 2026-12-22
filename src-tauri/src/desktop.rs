@@ -7,6 +7,8 @@ use std::{
     },
 };
 
+mod updates;
+
 fn expand_path(value: &str) -> PathBuf {
     if let Some(rest) = value
         .strip_prefix("~/")
@@ -141,9 +143,42 @@ fn quit_app(app: tauri::AppHandle) {
     app.exit(0);
 }
 
+#[tauri::command]
+fn update_info() -> updates::UpdateInfo {
+    updates::update_info()
+}
+
+#[tauri::command]
+async fn check_update(
+    app: tauri::AppHandle,
+    state: tauri::State<'_, updates::UpdateState>,
+) -> Result<Option<updates::UpdateNotice>, String> {
+    if !updates::runtime_supported() {
+        return Err(updates::UNSUPPORTED_MESSAGE.into());
+    }
+    let _guard = state.begin()?;
+    state.clear()?;
+    updates::check(&app, state.inner()).await
+}
+
+#[tauri::command]
+async fn install_update(
+    version: String,
+    app: tauri::AppHandle,
+    state: tauri::State<'_, updates::UpdateState>,
+) -> Result<(), String> {
+    if !updates::runtime_supported() {
+        return Err(updates::UNSUPPORTED_MESSAGE.into());
+    }
+    let _guard = state.begin()?;
+    updates::install(&app, state.inner(), &version).await
+}
+
 pub fn run() {
     tauri::Builder::default()
+        .plugin(tauri_plugin_updater::Builder::new().build())
         .manage(LoadGuard::default())
+        .manage(updates::UpdateState::default())
         .invoke_handler(tauri::generate_handler![
             load_save,
             choose_save,
@@ -152,7 +187,10 @@ pub fn run() {
             export_csv,
             load_preferences,
             role_report,
-            quit_app
+            quit_app,
+            update_info,
+            check_update,
+            install_update
         ])
         .run(tauri::generate_context!())
         .expect("Foxy Scout desktop failed to start");

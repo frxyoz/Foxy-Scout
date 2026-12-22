@@ -1,13 +1,10 @@
-Foxy Scout v2.3.0 gives the scouting table more room and recovers missing FM24 contracts in long player records.
+Foxy Scout v2.4.0 adds signed in-app updates.
 
-## What's new
+**Upgrading from v2.3.0 or earlier?** Install this release manually once. Future releases will appear when you start Foxy Scout, or you can check under Settings → Updates.
 
-- See more players at once with a compact toolbar, clearer sorting and selection, and updated light and dark themes.
-- Find filters faster and see which changes still need applying. Review ratings, comparisons, shortlists and notes in redesigned player and staff views.
-- Use the export dialog and keyboard guide in smaller windows. Closing either returns focus to where you were.
-- Recover missing wages and valuation estimates for affected FM24 players. The reader checks both player and club identifiers before accepting a contract beyond the previous search limit.
-
-Reopen your save after installing. Foxy Scout rebuilds its cache automatically. Recovered wages can also change estimates for other players because valuations use the wage distribution across the save.
+- Choose **Update and restart** to download and verify the update, or **Later** to keep scouting.
+- Follow download progress in Settings and retry if a download fails.
+- In-app updates support both Mac architectures, Windows x64 and Linux x64 AppImage. For Debian packages, continue using your package manager.
 
 ## Downloads
 
@@ -15,10 +12,4 @@ Reopen your save after installing. Foxy Scout rebuilds its cache automatically. 
 - Windows x64: run the setup EXE. The installer provisions WebView2 if needed. The installer is unsigned.
 - Linux x64: use the DEB on Ubuntu 22.04+/Debian 12+, or make the AppImage executable and run it. AppImage systems need FUSE 2 or AppImage extraction support.
 
-## Save coverage
-
-FM24 was checked against a local career save. FM26 and FM27 were tested with fictional binary save fixtures and the bundled reader; real FM26/27 career saves were unavailable for this release. Build coverage follows fmsave 0.15.0. Some staff fields, listing flags, future professional contracts and nationality labels remain unknown on newer formats. Nationalities without a name mapping appear as database IDs. Unknown values are excluded from numeric comparisons and strict Yes/No contract filters. The youth preset explicitly includes No or unknown; choose No to require a decoded unsigned status.
-
-Stored amounts remain normalized USD using Foxy Scout's version-specific conversion model. Values and role projections remain estimates. Save files are read only.
-
-Download SHA256SUMS.txt alongside your installer/archive to verify its checksum.
+Use the ZIP, setup EXE, AppImage or DEB for manual installation. The .app.tar.gz files, signatures and latest.json are for the updater. SHA256SUMS.txt contains download checksums.

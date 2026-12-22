@@ -19,6 +19,13 @@ if sys.platform == "darwin":
     subprocess.run(["codesign", "--verify", "--deep", "--strict", str(app)], check=True)
     subprocess.run([str(app / "Contents/MacOS/foxy-reader"), "--version"], check=True)
     subprocess.run(["ditto", "-c", "-k", "--sequesterRsrc", "--keepParent", str(app), str(out / f"{prefix}.zip")], check=True)
+    env = os.environ.copy()
+    env["COPYFILE_DISABLE"] = "1"
+    subprocess.run(
+        ["tar", "-czf", str(out / f"{prefix}.app.tar.gz"), "-C", str(bundle / "macos"), "Foxy Scout.app"],
+        check=True,
+        env=env,
+    )
 elif sys.platform == "win32":
     installers = list((bundle / "nsis").glob("*.exe"))
     if len(installers) != 1:

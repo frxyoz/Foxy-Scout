@@ -76,6 +76,18 @@ On macOS, build and install the desktop app with:
 
 On Windows, `npm run tauri -- build --bundles nsis` creates a setup EXE. On Linux, `npm run tauri -- build --bundles deb,appimage` creates a DEB and AppImage. Install the Tauri prerequisites for your system first. The release workflow builds natively for Windows x64, Linux x64, Apple Silicon and Intel Macs, tests the reader, and publishes all assets only after every build succeeds.
 
+## Updates and release signing
+
+Foxy Scout updates itself from signed GitHub Releases on macOS (Apple Silicon and Intel), Windows x64 (NSIS installer) and Linux x64 (AppImage). Debian package installs are not updated in place; use your package manager to install a newer DEB or switch to the AppImage to receive in-app updates. Local and manual builds remain unsigned for updates.
+
+**Initial upgrade (bootstrap):** releases that predate the in-app updater cannot update themselves. Install one current release manually from GitHub Releases; later releases can be installed from the app. The updater checks `latest.json` on the latest GitHub release and verifies downloads against the public key in `src-tauri/tauri.conf.json`.
+
+**Version bump:** keep the `version` identical in `package.json`, the `[package]` section of `src-tauri/Cargo.toml` and `src-tauri/tauri.conf.json`, then tag the commit `v{version}` (for example `v2.4.0`) and push the tag. The release builds stay unsigned; in the publish job, the macOS `.app.tar.gz`, Windows setup `.exe` and Linux `.AppImage` are signed and `latest.json` is written only after all signatures succeed. Artifacts are then checksummed and published together.
+
+**Signing key setup and secure backup:** generate the signing key pair once locally, outside this repository, for example with `node_modules/.bin/tauri signer generate -w ~/.tauri/foxy-scout.key`. Keep the private key file owner-only (`chmod 600`) and outside the checkout, and never commit it, print it or paste it into logs or issues. Put only the generated public key in `src-tauri/tauri.conf.json` under `plugins.updater.pubkey`. Keep an encrypted offline backup of the private key, such as in a password manager or encrypted backup media. Losing the private key means existing installed apps cannot verify future updates; recovery requires a new key plus one manual reinstall by users.
+
+**GitHub secrets:** in the repository's Settings → Secrets and variables → Actions, add `TAURI_SIGNING_PRIVATE_KEY` with the full contents of the private key file. If the key has a password, also add `TAURI_SIGNING_PRIVATE_KEY_PASSWORD`. The publish job exposes these secrets only to the manifest-signing step; do not place them in other jobs, workflow files or remote scripts.
+
 ## Supported saves
 
 The edition is read from `save_game_summary`, not the filename or original database version. FM24 uses the Rust decoder; FM26/27 use the bundled MIT-licensed [fmsave 0.15.0](https://github.com/rhiever/fmsave) reader. Unknown builds follow its schema checks and produce reader notes or an error instead of falling back to FM24 offsets. The app never writes a save.

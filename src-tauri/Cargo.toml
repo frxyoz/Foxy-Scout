@@ -1,6 +1,6 @@
 [package]
 name = "foxy-scout"
-version = "2.3.0"
+version = "2.4.0"
 edition = "2021"
 default-run = "foxy-scout"
 
@@ -19,13 +19,14 @@ path = "src/bin/scout-data.rs"
 
 [features]
 default = ["desktop"]
-desktop = ["dep:tauri", "dep:rfd", "dep:tauri-build"]
+desktop = ["dep:tauri", "dep:rfd", "dep:tauri-build", "dep:tauri-plugin-updater"]
 
 [build-dependencies]
 tauri-build = { version = "2", features = [], optional = true }
 
 [dependencies]
 tauri = { version = "2", features = [], optional = true }
+tauri-plugin-updater = { version = "2", optional = true }
 rfd = { version = "0.15", optional = true }
 serde = { version = "1", features = ["derive"] }
 serde_json = { version = "1", features = ["preserve_order"] }
